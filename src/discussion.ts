@@ -67,6 +67,44 @@ export function commentCounts(rows: Discussion[]) {
       counts.set(row.path, (counts.get(row.path) ?? 0) + row.messages.length);
   return counts;
 }
+export type Pull = {
+  id: string;
+  headRefOid: string;
+  baseRefOid: string;
+  number: number;
+  state: string;
+  url: string;
+};
+export type Anchor = { path: string; line: number; side: "LEFT" | "RIGHT" };
+export function commentable(
+  path: string,
+  patch: string,
+  before: string,
+  after: string,
+) {
+  const anchors = new Map<string, Anchor>();
+  const original = before.split(/\r?\n/),
+    current = after.split(/\r?\n/);
+  let old = 0,
+    next = 0;
+  for (const part of patch.split(/\r?\n/)) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(part);
+    if (hunk) {
+      old = Number(hunk[1]);
+      next = Number(hunk[2]);
+      continue;
+    }
+    if (!/^[ +\-]/.test(part)) continue;
+    const left = part[0] === "-";
+    const line = left ? old : next;
+    const side = left ? "LEFT" : "RIGHT";
+    if (line > 0 && (left ? original : current)[line - 1] === part.slice(1))
+      anchors.set(side + line, { path, line, side });
+    if (!left) next++;
+    if (part[0] !== "+") old++;
+  }
+  return anchors;
+}
 export class DiscussionClient {
   constructor(private readonly root: string) {}
   private async gh(...args: string[]) {
@@ -78,19 +116,30 @@ export class DiscussionClient {
     });
     return JSON.parse(stdout);
   }
-  async github(number: number) {
-    const info: {
-      id: string;
-      headRefOid: string;
-      baseRefOid: string;
-      number: number;
-    } = await this.gh(
+  private pull(number: number): Promise<Pull> {
+    return this.gh(
       "pr",
       "view",
       String(number),
       "--json",
-      "id,headRefOid,baseRefOid,number",
+      "id,headRefOid,baseRefOid,number,state,url",
     );
+  }
+  async github(number: number) {
+    const info = await this.pull(number);
+    const patches = new Map<string, string>();
+    const repo = new URL(info.url).pathname.match(
+      /^\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/,
+    )?.[1];
+    const files =
+      repo && info.state === "OPEN"
+        ? this.gh(
+            "api",
+            "--paginate",
+            "--slurp",
+            "repos/" + repo + "/pulls/" + info.number + "/files?per_page=100",
+          ).catch(() => [])
+        : Promise.resolve([]);
     const fetchPages = async <T>(
       key: keyof typeof githubFields,
     ): Promise<T[]> => {
@@ -180,9 +229,11 @@ export class DiscussionClient {
         outdated: thread.isOutdated,
       });
     }
-    return { rows };
+    for (const file of (await files).flat())
+      if (file.patch) patches.set(file.filename, file.patch);
+    return { rows, info, patches };
   }
-  private async mutate(query: string, variables: Record<string, string>) {
+  private async mutate(query: string, variables: Record<string, unknown>) {
     const pending = run("gh", ["api", "graphql", "--input", "-"], {
       cwd: this.root,
       env: gitEnvironment(),
@@ -195,6 +246,50 @@ export class DiscussionClient {
     if (result.errors || !result.data?.result)
       throw new Error("GitHub action failed");
     return result.data.result;
+  }
+  async create(pull: Pull, body: string, anchor?: Anchor): Promise<Discussion> {
+    if (!body.trim()) throw new Error("Empty comment");
+    const current = await this.pull(pull.number);
+    if (
+      current.id !== pull.id ||
+      current.state !== "OPEN" ||
+      current.headRefOid !== pull.headRefOid ||
+      current.baseRefOid !== pull.baseRefOid
+    )
+      throw new Error("PR changed");
+    if (!anchor) {
+      const result = await this.mutate(
+        "mutation($id:ID!,$body:String!){result:addComment(input:{subjectId:$id,body:$body}){commentEdge{node{" +
+          fields +
+          "}}}}",
+        { id: pull.id, body },
+      );
+      const message = result.commentEdge?.node;
+      if (!message?.url) throw new Error("Comment not confirmed");
+      return { source: source(message.author), messages: [message] };
+    }
+    const result = await this.mutate(
+      "mutation($input:AddPullRequestReviewThreadInput!){result:addPullRequestReviewThread(input:$input){thread{id viewerCanReply viewerCanResolve comments(first:1){nodes{" +
+        fields +
+        "}}}}}",
+      { input: { pullRequestId: pull.id, body, ...anchor } },
+    );
+    const thread = result.thread;
+    if (!thread?.id || !thread.comments?.nodes[0]?.url)
+      throw new Error("Thread not confirmed");
+    return {
+      id: thread.id,
+      source: source(thread.comments.nodes[0].author),
+      messages: thread.comments.nodes,
+      path: anchor.path,
+      line: anchor.line,
+      left: anchor.side === "LEFT",
+      base: pull.baseRefOid,
+      head: pull.headRefOid,
+      canReply: thread.viewerCanReply,
+      canResolve: thread.viewerCanResolve,
+      resolved: false,
+    };
   }
   async act(row: Discussion, action: ThreadAction, body?: string) {
     const id = row.id;

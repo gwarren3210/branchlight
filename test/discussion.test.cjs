@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const {
   anchorLine,
   DiscussionClient,
+  commentable,
   commentCounts,
   source,
 } = require("../out/discussion");
@@ -75,4 +76,67 @@ test("inline comments follow shifted code and skip missing or ambiguous anchors"
   );
   assert.equal(anchorLine(text, text + "\n" + text, 2), undefined);
   assert.equal(anchorLine(text, text, 4), undefined);
+});
+test("comment targets match the PR side and skip local-only lines", () => {
+  const path = randomUUID(),
+    removed = randomUUID(),
+    added = randomUUID(),
+    same = randomUUID();
+  const patch = [
+    "@@ -1,2 +1,2 @@",
+    "-" + removed,
+    "+" + added,
+    " " + same,
+  ].join("\n");
+  const anchors = commentable(
+    path,
+    patch,
+    removed + "\n" + same,
+    added + "\n" + same,
+  );
+  assert.deepEqual(anchors.get("LEFT1"), { path, line: 1, side: "LEFT" });
+  assert.deepEqual(anchors.get("RIGHT1"), { path, line: 1, side: "RIGHT" });
+  assert.equal(anchors.get("RIGHT2").line, 2);
+  assert.equal(
+    commentable(path, patch, removed, randomUUID()).has("RIGHT1"),
+    false,
+  );
+});
+test("new threads and PR comments only submit to the original open revision", async (t) => {
+  const client = new DiscussionClient(process.cwd());
+  const pull = {
+    number: 1,
+    id: randomUUID(),
+    state: "OPEN",
+    headRefOid: randomUUID(),
+    baseRefOid: randomUUID(),
+  };
+  const body = randomUUID(),
+    anchor = { line: 4, side: "LEFT", path: randomUUID() };
+  const message = { url: "https://github.com/" + randomUUID(), body };
+  const current = t.mock.method(client, "pull", async () => pull);
+  const mutation = t.mock.method(client, "mutate", async (query, variables) => {
+    if (query.includes("addPullRequestReviewThread")) {
+      assert.deepEqual(variables.input, {
+        ...anchor,
+        pullRequestId: pull.id,
+        body,
+      });
+      return { thread: { id: randomUUID(), comments: { nodes: [message] } } };
+    }
+    assert.ok(query.includes("addComment"));
+    assert.deepEqual(variables, { id: pull.id, body });
+    return { commentEdge: { node: message } };
+  });
+  const thread = await client.create(pull, body, anchor);
+  assert.equal(thread.left, true);
+  assert.equal(thread.line, anchor.line);
+  assert.equal((await client.create(pull, body)).messages[0], message);
+  await assert.rejects(client.create(pull, "  "), /Empty/);
+  current.mock.mockImplementation(async () => ({
+    ...pull,
+    headRefOid: randomUUID(),
+  }));
+  await assert.rejects(client.create(pull, body, anchor), /PR changed/);
+  assert.equal(mutation.mock.callCount(), 2);
 });

@@ -36,6 +36,8 @@ The Changes tree shows the number of GitHub comments on each file, including rep
 
 Line threads appear below the corresponding diff line. Resolved threads start collapsed. Other file threads includes outdated comments and threads without a reliable line match. Select **Cursor diff** to edit. Refresh the comparison to fetch new comments.
 
+Hover over a line in the GitHub patch and click **+** to start a thread. Use **New PR comment** for a general note. Drafts stay in the current view until you select **Post on GitHub** or leave the file. Push local-only edits before commenting on those lines.
+
 **Reply** opens a draft. **Post reply on GitHub**, **Resolve on GitHub** and **Reopen on GitHub** update the shared PR using the current GitHub CLI account. Availability depends on GitHub permissions. Resolving a thread keeps the history. Marking a file reviewed stays local.
 
 ## Build

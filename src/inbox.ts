@@ -3,6 +3,9 @@ import { reviewPage, card, type Card } from "./reviewPage";
 import { basename, join } from "node:path";
 import {
   type ThreadAction,
+  type Pull,
+  type Anchor,
+  commentable,
   commentCounts,
   anchorLine,
   DiscussionClient,
@@ -12,6 +15,10 @@ import { type Comparison, Repository } from "./git";
 
 type Target = { diff: Comparison; pr?: number };
 export class Inbox implements v.Disposable {
+  private pull?: Pull;
+  private patches = new Map<string, string>();
+  private anchors = new Map<string, Anchor>();
+  private page = 0;
   private rows: Discussion[] = [];
   private readonly busy = new Set<string>();
   private panel?: v.WebviewPanel;
@@ -43,14 +50,18 @@ export class Inbox implements v.Disposable {
     this.close();
     this.target = target;
     this.rows = [];
+    this.pull = undefined;
+    this.patches.clear();
     this.counts(new Map());
     if (!target?.pr) return;
     try {
-      const { rows } = await new DiscussionClient(target.diff.root).github(
-        target.pr,
-      );
+      const { rows, info, patches } = await new DiscussionClient(
+        target.diff.root,
+      ).github(target.pr);
       if (generation !== this.generation) return;
       this.rows = rows;
+      this.pull = info;
+      this.patches = patches;
       this.counts(commentCounts(rows));
       if (this.activePath) await this.showDiff(this.activePath);
     } catch {
@@ -58,6 +69,57 @@ export class Inbox implements v.Disposable {
         void v.window.showWarningMessage(
           "Branchlight could not load PR comments. Check GitHub CLI access and refresh.",
         );
+    }
+  }
+  private async create({
+    page,
+    key,
+    body,
+  }: {
+    page: number;
+    key: string;
+    body: string;
+  }) {
+    const pull = this.pull;
+    const target = this.target;
+    const anchor = this.anchors.get(key);
+    if (
+      !pull ||
+      !target ||
+      page !== this.page ||
+      typeof body !== "string" ||
+      !body.trim() ||
+      (key !== "general" && (!anchor || anchor.path !== this.activePath))
+    )
+      return;
+    const lock = pull.id + ":" + this.activePath + ":" + key;
+    if (this.busy.has(lock)) return;
+    this.busy.add(lock);
+    try {
+      const row = await new DiscussionClient(target.diff.root).create(
+        pull,
+        body,
+        anchor,
+      );
+      if (this.pull !== pull) return;
+      this.rows.push(row);
+      this.counts(commentCounts(this.rows));
+      if (page === this.page)
+        await this.panel?.webview.postMessage({
+          created: key,
+          html: card({ row, line: 0, selected: false }),
+        });
+    } catch (error) {
+      if (page === this.page)
+        await this.panel?.webview.postMessage({
+          created: key,
+          error:
+            error instanceof Error && error.message === "PR changed"
+              ? "PR changed. Refresh the comparison before posting."
+              : "Unable to confirm. Check GitHub before retrying.",
+        });
+    } finally {
+      this.busy.delete(lock);
     }
   }
   private async act(message: { id: string; action: string; body?: string }) {
@@ -142,7 +204,16 @@ export class Inbox implements v.Disposable {
       }
     }
     if (id !== this.request) return true;
+    const anchors = commentable(
+      path,
+      this.patches.get(path) ?? "",
+      before,
+      after,
+    );
     const html = reviewPage({
+      anchors,
+      page: id,
+      pr: this.pull?.state === "OPEN" ? this.pull.number : undefined,
       before,
       after,
       path,
@@ -156,6 +227,8 @@ export class Inbox implements v.Disposable {
       reviewed,
     });
     if (!html) return false;
+    this.page = id;
+    this.anchors = anchors;
     this.path = path;
     if (!this.panel) {
       const panel = v.window.createWebviewPanel(
@@ -179,6 +252,7 @@ export class Inbox implements v.Disposable {
       panel.onDidChangeViewState(() => this.onFocus());
       panel.webview.onDidReceiveMessage(async (message) => {
         if (!this.activePath || this.panel !== panel) return;
+        if (message?.action === "create") return this.create(message);
         if (message?.action) return this.act(message);
         if (message === "native")
           await this.showDiff(this.activePath, undefined, true);

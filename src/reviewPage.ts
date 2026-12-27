@@ -14,6 +14,9 @@ type Input = {
   after: string;
   path: string;
   cards: Card[];
+  anchors?: ReadonlyMap<string, unknown>;
+  page?: number;
+  pr?: number;
   general?: Discussion[];
   unmapped?: Discussion[];
   base: string;
@@ -85,6 +88,9 @@ export function reviewPage({
   path,
   cards,
   general = [],
+  anchors,
+  page,
+  pr,
   unmapped = [],
   base,
   mode,
@@ -111,6 +117,16 @@ export function reviewPage({
         lang && text.length < 3000
           ? hljs.highlight(text, { language: lang, ignoreIllegals: true }).value
           : escape(text);
+      const key = chunk.removed ? "LEFT" + a : "RIGHT" + b;
+      const plus = anchors?.has(key)
+        ? '<button class="plus" data-new="' +
+          key +
+          '" title="Comment on line ' +
+          (b || a) +
+          '" aria-label="Comment on line ' +
+          (b || a) +
+          '">+</button>'
+        : "";
       lines.push(
         '<div class="line ' +
           kind +
@@ -122,7 +138,9 @@ export function reviewPage({
           (chunk.added ? "+" : chunk.removed ? "−" : " ") +
           "</i><code>" +
           code +
-          "</code></div>",
+          "</code>" +
+          plus +
+          "</div>",
       );
       for (const item of cards)
         if (item.line === (item.row.left ? a : b)) lines.push(card(item));
@@ -137,7 +155,13 @@ export function reviewPage({
  button:disabled{opacity:.45;cursor:default}button:enabled:hover{background:var(--vscode-button-secondaryHoverBackground)}
  nav button:first-of-type,header a{margin-left:auto}
  #review{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
- .line{display:grid;grid-template-columns:4em 4em 2em 1fr;font:var(--vscode-editor-font-size)/1.55 var(--vscode-editor-font-family);min-height:1.55em}
+ .plus{position:absolute;left:3px;top:0;background:var(--vscode-button-background);color:var(--vscode-button-foreground);padding:0;width:20px;height:20px;font:bold 17px/20px system-ui;opacity:0;z-index:1}
+ .line:hover .plus,.plus:focus-visible{opacity:1}
+ .plus:enabled:hover{background:var(--vscode-button-hoverBackground)}
+ .draft{max-width:850px;margin:10px 4%;border:1px solid var(--vscode-focusBorder);border-radius:7px;background:var(--vscode-editorWidget-background);scroll-margin:80px}
+ .draft strong{display:block;margin-bottom:8px}.draft [role=status]{margin-left:10px}
+ .draft button.publish{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+ .line{position:relative;display:grid;grid-template-columns:4em 4em 2em 1fr;font:var(--vscode-editor-font-size)/1.55 var(--vscode-editor-font-family);min-height:1.55em}
  .line > span,.line > i{color:var(--vscode-editorLineNumber-foreground);user-select:none;text-align:right}
  .line > code{background:transparent;color:inherit;border:0;border-radius:0;padding:0;margin:0;font:inherit;text-align:left;user-select:text}
  .line > i{text-align:center;font-style:normal}.add{background:var(--vscode-diffEditor-insertedLineBackground,rgba(46,160,67,.17))}.del{background:var(--vscode-diffEditor-removedLineBackground,rgba(248,81,73,.16))}
@@ -158,8 +182,10 @@ export function reviewPage({
  article :last-child{margin-bottom:0}
  </style></head><body>
  <nav><b>${escape(path)}</b><small>${escape(base)} ↔ ${escape(mode)} · ${cards.length} ${cards.length === 1 ? "thread" : "threads"}</small>
- ${general.length ? '<button id="general">PR comments (' + general.length + ")</button>" : ""}
+ ${pr ? '<button data-new="general">New PR comment</button>' : ""}
+ ${general.length || pr ? '<button id="general">PR comments (' + general.length + ")</button>" : ""}
  <button id="jump"${cards.length ? "" : " disabled"}>Next thread ↓</button><button id="native">Cursor diff</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
+ <template id="compose"><div class="draft"><section><strong></strong><textarea required rows="4" aria-label="New GitHub comment" placeholder="Leave a comment… Markdown supported"></textarea><button class="publish">Post on GitHub</button> <button type="button">Cancel</button><span role="status"></span></section></div></template>
  <aside hidden>${commentList(general)}</aside>
  ${unmapped.length ? "<details><summary>Other file threads (" + unmapped.length + ")</summary>" + commentList(unmapped) + "</details>" : ""}
  <main>${lines.join("")}</main>
@@ -167,6 +193,27 @@ export function reviewPage({
  const api=acquireVsCodeApi();
  const threads=Array.from(document.querySelectorAll("main details"));
  const aside=document.querySelector("aside");
+ const drafts=new Map();
+ function compose(button){
+   const key=button.dataset.new;
+   if(drafts.has(key)){drafts.get(key).querySelector("textarea").focus();return}
+   const form=document.querySelector("#compose").content.firstElementChild.cloneNode(true);
+   drafts.set(key,form);
+   const input=form.querySelector("textarea");
+   const status=form.querySelector("[role=status]");
+   form.querySelector("strong").textContent="PR #${pr} · "+(key==="general"?"General comment":(key.startsWith("LEFT")?"Removed line ":"Line ")+key.replace(/[^0-9]/g,""));
+   form.querySelector('[type=button]').onclick=()=>{drafts.delete(key);form.remove();button.focus()};
+   form.querySelector(".publish").onclick=e=>{
+     e.preventDefault();
+     if(!input.value.trim()||input.disabled)return;
+     form.querySelectorAll("button,textarea").forEach(el=>el.disabled=true);
+     status.textContent="Posting…";
+     api.postMessage({action:"create",page:${page ?? 0},key,body:input.value});
+   };
+   if(key==="general"){document.querySelector("nav").after(form)}else button.closest(".line").after(form);
+   input.focus();form.scrollIntoView({block:"nearest"});
+ }
+ document.querySelectorAll("[data-new]").forEach(button=>button.onclick=()=>compose(button));
  document.querySelector("#general")?.addEventListener("click",()=>{aside.hidden=!aside.hidden;if(!aside.hidden)window.scrollTo(0,0)});
  document.addEventListener("click",event=>{
    const action=event.target.dataset.action;
@@ -190,6 +237,33 @@ export function reviewPage({
  document.querySelector("#jump").onclick=()=>jump(threads[(threads.indexOf(current)+1)%threads.length]);
  for(const name of ["native","review"])document.getElementById(name).onclick=()=>api.postMessage(name);
  window.addEventListener("message",({data})=>{
+   if(data.created){
+     const draft=drafts.get(data.created);
+     if(!draft)return;
+     if(data.error){
+       draft.querySelectorAll("button,textarea").forEach(el=>el.disabled=false);
+       draft.querySelector("[role=status]").textContent=data.error;
+       return;
+     }
+     drafts.delete(data.created);
+     const template=document.createElement("template");
+     template.innerHTML=data.html;
+     const added=template.content.firstElementChild;
+     added.open=true;
+     if(data.created==="general"){
+       draft.remove();aside.hidden=false;aside.prepend(added);
+       document.querySelector("#general").textContent="PR comments ("+aside.children.length+")";
+     }else{
+       draft.replaceWith(added);
+       threads.splice(0,threads.length,...document.querySelectorAll("main details"));
+       current=added;
+       document.querySelector("#jump").disabled=false;
+       const label=document.querySelector("nav small");
+       label.textContent=label.textContent.replace(/[0-9]+ threads?$/,threads.length+(threads.length===1?" thread":" threads"));
+     }
+     added.scrollIntoView({block:"nearest"});
+     return;
+   }
    if("reviewed" in data){document.querySelector("#review").textContent=data.reviewed?"Undo review":"✓ Mark reviewed";return}
    const thread=Array.from(document.querySelectorAll("[data-thread]")).find(el=>el.dataset.thread===data.id);
    if(!thread)return;
