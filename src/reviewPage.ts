@@ -24,31 +24,51 @@ type Input = {
   reviewed: boolean;
 };
 export function card({ row, selected }: Card) {
+  const threadId = row.id ?? row.messages[0]?.id;
   const messages = row.messages
     .map((message) => {
       const author = message.author?.login ?? "Unknown";
       const url = /^https:\/\//.test(message.url)
         ? '<a href="' + escape(message.url) + '">Open original ↗</a>'
         : "";
+      const mine = message.id && message.viewerDidAuthor;
+      const edit = mine && message.viewerCanUpdate;
+      const remove = mine && message.viewerCanDelete;
       return (
-        "<article><header><b>" +
+        '<article data-comment="' +
+        escape(message.id ?? "") +
+        '"><header><b>' +
         escape(author) +
         "</b><time>" +
         escape(new Date(message.createdAt).toLocaleString()) +
         "</time>" +
         url +
-        "</header>" +
+        (edit ? '<button data-action="edit">Edit</button>' : "") +
+        (remove ? '<button data-action="delete">Delete</button>' : "") +
+        "</header><div>" +
         md.render(message.body.replace(/<!--[\s\S]*?-->/g, "")) +
+        "</div>" +
+        (edit
+          ? '<section class="edit" hidden><textarea rows="4" aria-label="Edit GitHub comment">' +
+            escape(message.body) +
+            '</textarea><button data-action="save">Save on GitHub</button> <button data-action="discard">Cancel</button></section>'
+          : "") +
+        (remove
+          ? '<section class="delete" hidden>Delete this comment from GitHub? <button data-action="confirm">Delete permanently</button> <button data-action="discard">Cancel</button></section>'
+          : "") +
         "</article>"
       );
     })
     .join("");
   return (
     "<details " +
-    (row.id ? 'data-thread="' + escape(row.id) + '" ' : "") +
+    (threadId ? 'data-thread="' + escape(threadId) + '" ' : "") +
     (selected ? 'id="target" ' : "") +
     (selected || (row.id && !row.resolved && !row.outdated) ? "open" : "") +
     "><summary>" +
+    (row.startLine && row.line
+      ? "Lines " + row.startLine + "–" + row.line + " · "
+      : "") +
     escape(row.source) +
     " · " +
     (row.outdated ? "Outdated · " : "") +
@@ -78,7 +98,7 @@ export function card({ row, selected }: Card) {
         (row.canReply
           ? '<section hidden><textarea rows="3" aria-label="Reply to review thread" placeholder="Write a reply…"></textarea><button data-action="reply">Post reply on GitHub</button> <button data-action="cancel">Cancel</button></section>'
           : "")
-      : "") +
+      : '<span role="status"></span>') +
     "</details>"
   );
 }
@@ -121,7 +141,7 @@ export function reviewPage({
       const plus = anchors?.has(key)
         ? '<button class="plus" data-new="' +
           key +
-          '" title="Comment on line ' +
+          '" title="Drag to select lines or Shift-click to extend. Comment on line ' +
           (b || a) +
           '" aria-label="Comment on line ' +
           (b || a) +
@@ -180,62 +200,152 @@ export function reviewPage({
  textarea{box-sizing:border-box;width:100%;resize:vertical;padding:9px;margin-bottom:8px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);font:inherit;border:1px solid var(--vscode-focusBorder);border-radius:5px}
  [data-action="reply"]{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
  article :last-child{margin-bottom:0}
+ main{padding-right:12px}
+ #overview{position:fixed;right:0;bottom:0;width:12px;background:var(--vscode-editorOverviewRuler-background);z-index:1}
+ #overview button{position:absolute;left:0;width:55%;min-height:3px;padding:0;border-radius:0;background:var(--vscode-editorOverviewRuler-addedForeground,#41ac65)}
+ #overview .removed{background:var(--vscode-editorOverviewRuler-deletedForeground,#e05252)}
+ #overview .conversation{left:45%;min-height:6px;background:var(--vscode-focusBorder,#489afa)}
+ #overview button:hover{width:100%;left:0;z-index:2;filter:brightness(1.4)}
+ #viewport{position:absolute;inset-inline:0;pointer-events:none;background:var(--vscode-scrollbarSlider-background,rgba(128,128,128,.25))}
+ .line:has(.plus)>span{cursor:crosshair}
+ .line.picked{box-shadow:inset 4px 0 var(--vscode-focusBorder,#489afa);background:var(--vscode-editor-selectionBackground,#25476a)}
+ [data-action=confirm]{background:#b52c35;color:white}
+ #notice{position:fixed;bottom:12px;left:12px;padding:8px;background:var(--vscode-editorWidget-background);z-index:3}
  </style></head><body>
  <nav><b>${escape(path)}</b><small>${escape(base)} ↔ ${escape(mode)} · ${cards.length} ${cards.length === 1 ? "thread" : "threads"}</small>
  ${pr ? '<button data-new="general">New PR comment</button>' : ""}
  ${general.length || pr ? '<button id="general">PR comments (' + general.length + ")</button>" : ""}
- <button id="jump"${cards.length ? "" : " disabled"}>Next thread ↓</button><button id="native">Cursor diff</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
+ <button id="jump"${cards.length ? "" : " disabled"}>Next thread ↓</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
  <template id="compose"><div class="draft"><section><strong></strong><textarea required rows="4" aria-label="New GitHub comment" placeholder="Leave a comment… Markdown supported"></textarea><button class="publish">Post on GitHub</button> <button type="button">Cancel</button><span role="status"></span></section></div></template>
  <aside hidden>${commentList(general)}</aside>
  ${unmapped.length ? "<details><summary>Other file threads (" + unmapped.length + ")</summary>" + commentList(unmapped) + "</details>" : ""}
+ <div id="notice" hidden role="status"></div><div id="overview" aria-label="Diff overview"><div id="viewport"></div></div>
  <main>${lines.join("")}</main>
  <script nonce="${nonce}">
  const api=acquireVsCodeApi();
  const threads=Array.from(document.querySelectorAll("main details"));
  const aside=document.querySelector("aside");
  const drafts=new Map();
- function compose(button){
-   const key=button.dataset.new;
-   if(drafts.has(key)){drafts.get(key).querySelector("textarea").focus();return}
-   const form=document.querySelector("#compose").content.firstElementChild.cloneNode(true);
+ const buttons=new Map([...document.querySelectorAll(".plus")].map(b=>[b.dataset.new,b]));
+ let active,drag;
+ const notice=document.querySelector("#notice");
+ const number=b=>Number(b.dataset.new.replace(/[^0-9]/g,""));
+ const side=b=>b.dataset.new.startsWith("LEFT")?"LEFT":"RIGHT";
+ function range(a,b){
+   if(!a||!b||side(a)!==side(b))return;
+   const lines=[];
+   for(let n=Math.min(number(a),number(b));n<=Math.max(number(a),number(b));n++){
+     const button=buttons.get(side(a)+n);
+     if(!button)return;
+     lines.push(button.closest(".line"));
+   }
+   return lines;
+ }
+ function paint(preview=[]){
+   document.querySelectorAll(".picked").forEach(el=>el.classList.remove("picked"));
+   for(const form of drafts.values())for(const line of form.lines)line.classList.add("picked");
+   for(const line of preview)line.classList.add("picked");
+ }
+ function forget(form){
+   drafts.delete(form.key);
+   if(active===form)active=null;
+   form.remove();paint();
+ }
+ function compose(button,origin=button,previous){
+   const general=button.dataset.new==="general";
+   const lines=general?[]:range(origin,button);
+   notice.hidden=true;
+   paint();
+   if(!lines){
+     notice.textContent="Choose consecutive GitHub lines on the same side of the diff.";
+     notice.hidden=false;return;
+   }
+   const start=general?"general":lines[0].querySelector(".plus").dataset.new;
+   const key=general?"general":lines.at(-1).querySelector(".plus").dataset.new;
+   const existing=drafts.get(key);
+   if(existing&&existing!==previous){if(!general)active=existing;existing.querySelector("textarea").focus();return}
+   if(previous?.querySelector("textarea").disabled)return;
+   const form=previous||document.querySelector("#compose").content.firstElementChild.cloneNode(true);
+   if(previous)drafts.delete(previous.key);
+   Object.assign(form,{key,lines,origin});
    drafts.set(key,form);
+   if(!general)active=form;
    const input=form.querySelector("textarea");
    const status=form.querySelector("[role=status]");
-   form.querySelector("strong").textContent="PR #${pr} · "+(key==="general"?"General comment":(key.startsWith("LEFT")?"Removed line ":"Line ")+key.replace(/[^0-9]/g,""));
-   form.querySelector('[type=button]').onclick=()=>{drafts.delete(key);form.remove();button.focus()};
+   const label=general?"General comment":(side(button)==="LEFT"?"Removed ":"")+(lines.length>1?"Lines "+start.slice(side(button).length)+"–":"Line ")+key.slice(side(button).length);
+   form.querySelector("strong").textContent="PR #${pr} · "+label;
+   form.querySelector('[type=button]').onclick=()=>{forget(form);button.focus()};
    form.querySelector(".publish").onclick=e=>{
      e.preventDefault();
      if(!input.value.trim()||input.disabled)return;
      form.querySelectorAll("button,textarea").forEach(el=>el.disabled=true);
      status.textContent="Posting…";
-     api.postMessage({action:"create",page:${page ?? 0},key,body:input.value});
+     api.postMessage({action:"create",page:${page ?? 0},key,start,body:input.value});
    };
-   if(key==="general"){document.querySelector("nav").after(form)}else button.closest(".line").after(form);
-   input.focus();form.scrollIntoView({block:"nearest"});
+   if(general)document.querySelector("nav").after(form);else lines.at(-1).after(form);
+   paint();input.focus();form.scrollIntoView({block:"nearest"});
  }
- document.querySelectorAll("[data-new]").forEach(button=>button.onclick=()=>compose(button));
+ const plusAt=e=>e.target.closest(".line")?.querySelector(".plus");
+ document.addEventListener("pointerdown",e=>{
+   if(e.button!==0||!e.target.matches(".plus,.line>span")||!plusAt(e))return;
+   e.preventDefault();
+   const previous=e.shiftKey?active:null;
+   drag={origin:previous?.origin||plusAt(e),previous};
+   paint(range(drag.origin,plusAt(e)));
+ });
+ document.addEventListener("pointermove",e=>{if(drag)paint(range(drag.origin,plusAt(e)))});
+ document.addEventListener("pointerup",e=>{
+   if(!drag)return;
+   const {origin,previous}=drag;drag=null;
+   if(plusAt(e))compose(plusAt(e),origin,previous);else paint();
+ });
+ function stop(){drag=null;paint();notice.hidden=true}
+ window.addEventListener("blur",stop);
+ document.addEventListener("pointercancel",stop);
+ document.addEventListener("keydown",e=>{if(e.key==="Escape")stop()});
+ document.querySelectorAll("[data-new]").forEach(button=>button.onclick=e=>{
+   if(button.dataset.new==="general")compose(button);
+   else if(e.detail===0)compose(button,e.shiftKey&&active?active.origin:button,e.shiftKey?active:null);
+ });
  document.querySelector("#general")?.addEventListener("click",()=>{aside.hidden=!aside.hidden;if(!aside.hidden)window.scrollTo(0,0)});
  document.addEventListener("click",event=>{
    const action=event.target.dataset.action;
    if(!action)return;
    const thread=event.target.closest("details[data-thread]");
    if(!thread)return;
-   const editor=thread.querySelector("section");
-   const input=thread.querySelector("textarea");
-   if(action==="compose"){editor.hidden=false;input.focus();return}
-   if(action==="cancel"){editor.hidden=true;input.value="";return}
-   if(action==="reply"&&!input.value.trim()){input.focus();return}
-   if(action!=="reply"&&input?.value.trim()){thread.querySelector('[role=status]').textContent="Post or cancel your draft first.";return}
+   const article=event.target.closest("article");
+   const editor=thread.querySelector(":scope > section");
+   const status=thread.querySelector('[role=status]');
+   const opened=thread.querySelector("section:not([hidden])");
+   if(action==="cancel"||action==="discard"){
+     const section=event.target.closest("section");
+     section.hidden=true;
+     const input=section.querySelector("textarea");
+     if(input)input.value=input.defaultValue;
+     if(article)article.querySelector("div").hidden=false;
+     status.textContent="";return;
+   }
+   if(opened&&!opened.contains(event.target)){
+     status.textContent="Finish or cancel the open action first.";return;
+   }
+   if(["edit","delete","compose"].includes(action)){
+     const section=article?article.querySelector("."+action):editor;
+     section.hidden=false;
+     if(action==="edit")article.querySelector("div").hidden=true;
+     section.querySelector("textarea")?.focus();return;
+   }
+   const input=opened?.querySelector("textarea");
+   if(input&&!input.value.trim()){input.focus();return}
    thread.querySelectorAll("button,textarea").forEach(el=>el.disabled=true);
-   thread.querySelector('[role=status]').textContent="Updating GitHub…";
-   api.postMessage({id:thread.dataset.thread,action,body:action==="reply"?input.value:undefined});
+   status.textContent="Updating GitHub…";
+   api.postMessage({id:thread.dataset.thread,page:${page ?? 0},comment:article?.dataset.comment,action:action==="save"?"edit":action==="confirm"?"delete":action,body:input?.value});
  });
  let current=document.querySelector("#target")||threads.find(t=>t.open)||threads[0];
  function jump(t){current=t;t.open=true;t.scrollIntoView({block:"start"})}
  if(current?.open)jump(current);
  else if(!current)document.querySelector(".add,.del")?.scrollIntoView({block:"center"});
  document.querySelector("#jump").onclick=()=>jump(threads[(threads.indexOf(current)+1)%threads.length]);
- for(const name of ["native","review"])document.getElementById(name).onclick=()=>api.postMessage(name);
+ document.querySelector("#review").onclick=()=>api.postMessage("review");
  window.addEventListener("message",({data})=>{
    if(data.created){
      const draft=drafts.get(data.created);
@@ -245,7 +355,7 @@ export function reviewPage({
        draft.querySelector("[role=status]").textContent=data.error;
        return;
      }
-     drafts.delete(data.created);
+     drafts.delete(data.created);if(active===draft)active=null;paint();
      const template=document.createElement("template");
      template.innerHTML=data.html;
      const added=template.content.firstElementChild;
@@ -255,11 +365,8 @@ export function reviewPage({
        document.querySelector("#general").textContent="PR comments ("+aside.children.length+")";
      }else{
        draft.replaceWith(added);
-       threads.splice(0,threads.length,...document.querySelectorAll("main details"));
        current=added;
-       document.querySelector("#jump").disabled=false;
-       const label=document.querySelector("nav small");
-       label.textContent=label.textContent.replace(/[0-9]+ threads?$/,threads.length+(threads.length===1?" thread":" threads"));
+       updateCounts();
      }
      added.scrollIntoView({block:"nearest"});
      return;
@@ -272,11 +379,56 @@ export function reviewPage({
      thread.querySelector('[role=status]').textContent=data.error;
      return;
    }
+   if(data.html===null){thread.remove();updateCounts();return}
    const template=document.createElement("template");
    template.innerHTML=data.html;
    const updated=template.content.firstElementChild;
    thread.replaceChildren(...updated.childNodes);
-   thread.open=updated.open;
+   thread.open=thread.open||updated.open;
+   updateCounts();
  });
+ function updateCounts(){
+   threads.splice(0,threads.length,...document.querySelectorAll("main details"));
+   if(!threads.includes(current))current=null;
+   document.querySelector("#jump").disabled=!threads.length;
+   const label=document.querySelector("nav small");
+   label.textContent=label.textContent.replace(/[0-9]+ threads?$/,threads.length+(threads.length===1?" thread":" threads"));
+   const general=document.querySelector("#general");
+   if(general)general.textContent="PR comments ("+aside.children.length+")";
+   const other=document.querySelector("body>details");
+   if(other)other.querySelector("summary").textContent="Other file threads ("+other.querySelectorAll("details").length+")";
+   overview();
+ }
+ const rail=document.querySelector("#overview"), viewport=document.querySelector("#viewport");
+ function position(){
+   viewport.style.top=100*scrollY/document.documentElement.scrollHeight+"%";
+ }
+ function overview(){
+   rail.style.top=document.querySelector("nav").offsetHeight+"px";
+   const height=document.documentElement.scrollHeight;
+   viewport.style.height=100*innerHeight/height+"%";
+   position();
+   const fragment=document.createDocumentFragment();
+   function mark(first,last,kind,title){
+     const marker=document.createElement("button");
+     marker.className=kind;marker.title=title;marker.setAttribute("aria-label",title);
+     marker.style.top=100*first.offsetTop/height+"%";
+     marker.style.height=100*(last.offsetTop+last.offsetHeight-first.offsetTop)/height+"%";
+     marker.onclick=()=>kind==="conversation"?jump(first):first.scrollIntoView({block:"center"});
+     fragment.append(marker);
+   }
+   for(const first of document.querySelectorAll("main>.add,main>.del")){
+     const added=first.classList.contains("add"),kind=added?"add":"del";
+     if(first.previousElementSibling?.classList.contains(kind))continue;
+     let last=first;
+     while(last.nextElementSibling?.classList.contains(kind))last=last.nextElementSibling;
+     mark(first,last,added?"added":"removed",(added?"Added":"Removed")+" lines near "+first.querySelector(added?"span:nth-child(2)":"span").textContent);
+   }
+   for(const thread of threads)mark(thread,thread,"conversation",thread.querySelector("summary").textContent);
+   rail.replaceChildren(viewport,fragment);
+ }
+ new ResizeObserver(overview).observe(document.body);
+ window.addEventListener("resize",overview);
+ window.addEventListener("scroll",position,{passive:true});
  </script></body></html>`;
 }

@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { reviewPage } = require("../out/reviewPage");
+const { reviewPage, card } = require("../out/reviewPage");
 const { randomUUID } = require("node:crypto");
 test("review page places each thread immediately after its own side's line and escapes remote content", () => {
   const before = randomUUID(),
@@ -52,8 +52,33 @@ test("files without comments retain the toolbar and working review actions", () 
     reviewed: false,
   });
   assert.match(page, /<button id="jump" disabled>/);
-  assert.match(page, /<button id="native">Cursor diff/);
+  assert.doesNotMatch(page, /Cursor diff/);
+  assert.match(page, /id="overview"/);
   assert.match(page, /<button id="review">✓ Mark reviewed/);
   assert.match(page, /\.line > code\{background:transparent;color:inherit/);
   assert.doesNotMatch(page, /\.line span,/);
+});
+
+test("range labels and ownership controls keep raw Markdown safe", () => {
+  const message = {
+    id: randomUUID(),
+    createdAt: new Date(),
+    body: "</textarea><script>bad()</script>",
+    viewerCanUpdate: true,
+    viewerCanDelete: true,
+  };
+  const row = {
+    source: "GitHub",
+    id: randomUUID(),
+    messages: [message],
+    line: 4,
+    startLine: 2,
+  };
+  const render = () => card({ row });
+  assert.doesNotMatch(render(), /data-action="(edit|delete)"/);
+  message.viewerDidAuthor = true;
+  assert.match(render(), /Lines 2–4/);
+  assert.match(render(), /data-action="edit"/);
+  assert.match(render(), /data-action="confirm"/);
+  assert.doesNotMatch(render(), /<script>/);
 });

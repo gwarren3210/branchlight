@@ -28,11 +28,11 @@ export function activate(ctx: v.ExtensionContext) {
   const inbox = use(
     new Inbox(
       (counts) => explorer.setComments(counts),
-      async (path, focus, native) => {
+      async (path, focus) => {
         const file = session?.diff.changes.find(
           (change) => change.path === path,
         );
-        if (file) await open(file, focus, native);
+        if (file) await open(file, focus);
       },
       updateReviewAction,
     ),
@@ -426,7 +426,7 @@ export function activate(ctx: v.ExtensionContext) {
       ).then(undefined, () => undefined);
     }
   }
-  async function open(file?: Change, focus?: Discussion, native = false) {
+  async function open(file?: Change, focus?: Discussion) {
     if (!session) return;
     if (!file) return pick();
     const { root, base, mode: comparison } = session.diff;
@@ -439,12 +439,7 @@ export function activate(ctx: v.ExtensionContext) {
       return;
     }
     if (
-      !native &&
-      (await inbox.show(
-        file.path,
-        session.review.reviewed.has(file.path),
-        focus,
-      ))
+      await inbox.show(file.path, session.review.reviewed.has(file.path), focus)
     )
       return;
     inbox.close();

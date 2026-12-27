@@ -5,6 +5,7 @@ const {
   anchorLine,
   DiscussionClient,
   commentable,
+  CommentRange,
   commentCounts,
   source,
 } = require("../out/discussion");
@@ -112,7 +113,13 @@ test("new threads and PR comments only submit to the original open revision", as
     baseRefOid: randomUUID(),
   };
   const body = randomUUID(),
-    anchor = { line: 4, side: "LEFT", path: randomUUID() };
+    anchor = {
+      line: 4,
+      side: "LEFT",
+      startLine: 2,
+      startSide: "LEFT",
+      path: randomUUID(),
+    };
   const message = { url: "https://github.com/" + randomUUID(), body };
   const current = t.mock.method(client, "pull", async () => pull);
   const mutation = t.mock.method(client, "mutate", async (query, variables) => {
@@ -139,4 +146,80 @@ test("new threads and PR comments only submit to the original open revision", as
   }));
   await assert.rejects(client.create(pull, body, anchor), /PR changed/);
   assert.equal(mutation.mock.callCount(), 2);
+});
+
+test("ranges normalize direction and reject gaps or mixed sides", () => {
+  const path = randomUUID();
+  const anchors = new Map();
+  for (const side of ["LEFT", "RIGHT"]) {
+    for (const line of [1, 2, 3, 5])
+      anchors.set(side + line, { path, line, side });
+    const from = (start, key) => CommentRange.from({ anchors, start, key });
+    assert.deepEqual(from(side + 1, side + 1), anchors.get(side + 1));
+    for (const [a, b] of [
+      [1, 3],
+      [3, 1],
+    ])
+      assert.deepEqual(from(side + a, side + b), {
+        path,
+        line: 3,
+        side,
+        startLine: 1,
+        startSide: side,
+      });
+    assert.equal(from(side + 1, side + 5), undefined);
+    assert.equal(from(side + 1, side + 4), undefined);
+  }
+  assert.equal(
+    CommentRange.from({ anchors, start: "LEFT1", key: "RIGHT2" }),
+    undefined,
+  );
+});
+test("only the author with permission can change a comment, after confirmation from GitHub", async (t) => {
+  for (const inline of [true, false]) {
+    const client = new DiscussionClient(process.cwd());
+    const id = randomUUID(),
+      body = randomUUID(),
+      original = randomUUID();
+    const message = {
+      id,
+      body: original,
+      viewerCanUpdate: true,
+      viewerCanDelete: true,
+      viewerDidAuthor: false,
+    };
+    const row = { id: inline ? randomUUID() : undefined, messages: [message] };
+    const kind = inline ? "PullRequestReviewComment" : "IssueComment";
+    const mutation = t.mock.method(
+      client,
+      "mutate",
+      async (query, variables) => {
+        if (query.includes("delete" + kind)) {
+          assert.deepEqual(variables, { id });
+          return { clientMutationId: id };
+        }
+        assert.ok(query.includes("update" + kind));
+        assert.deepEqual(variables, { id, body });
+        return { updated: { id, body } };
+      },
+    );
+    const edit = () => client.modify({ row, id, action: "edit", body });
+    const remove = () => client.modify({ row, id, action: "delete" });
+    await assert.rejects(edit());
+    await assert.rejects(remove());
+    message.viewerDidAuthor = true;
+    message.viewerCanDelete = false;
+    await assert.rejects(remove());
+    await assert.rejects(client.modify({ row, id, action: "edit", body: " " }));
+    assert.equal(mutation.mock.callCount(), 0);
+    await edit();
+    assert.equal(message.body, body);
+    message.viewerCanDelete = true;
+    mutation.mock.mockImplementationOnce(async () => ({}));
+    await assert.rejects(remove());
+    assert.equal(row.messages.length, 1);
+    await remove();
+    assert.equal(row.messages.length, 0);
+    assert.equal(mutation.mock.callCount(), 3);
+  }
 });

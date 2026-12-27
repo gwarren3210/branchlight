@@ -6,6 +6,7 @@ import {
   type Pull,
   type Anchor,
   commentable,
+  CommentRange,
   commentCounts,
   anchorLine,
   DiscussionClient,
@@ -37,7 +38,6 @@ export class Inbox implements v.Disposable {
     private readonly showDiff: (
       path: string,
       focus?: Discussion,
-      native?: boolean,
     ) => Promise<void>,
     private readonly onFocus: () => void,
   ) {}
@@ -74,21 +74,24 @@ export class Inbox implements v.Disposable {
   private async create({
     page,
     key,
+    start = key,
     body,
   }: {
     page: number;
     key: string;
+    start?: string;
     body: string;
   }) {
     const pull = this.pull;
     const target = this.target;
-    const anchor = this.anchors.get(key);
+    const anchor = CommentRange.from({ anchors: this.anchors, start, key });
     if (
       !pull ||
       !target ||
       page !== this.page ||
       typeof body !== "string" ||
       !body.trim() ||
+      (key === "general" && start !== key) ||
       (key !== "general" && (!anchor || anchor.path !== this.activePath))
     )
       return;
@@ -122,33 +125,47 @@ export class Inbox implements v.Disposable {
       this.busy.delete(lock);
     }
   }
-  private async act(message: { id: string; action: string; body?: string }) {
+  private async act(message: {
+    id: string;
+    action: string;
+    body?: string;
+    comment?: string;
+    page: number;
+  }) {
     const { id, action, body } = message;
     const target = this.target;
     const row = this.rows.find(
-      (row) => row.id === id && row.path === this.activePath,
+      (row) =>
+        (row.id ?? row.messages[0]?.id) === id &&
+        (!row.path || row.path === this.activePath),
     );
     if (
       !row ||
       !target?.pr ||
       !id ||
+      message.page !== this.page ||
       this.busy.has(id) ||
-      !["reply", "resolve", "reopen"].includes(action)
+      !["reply", "resolve", "reopen", "edit", "delete"].includes(action)
     )
       return;
     this.busy.add(id);
     try {
-      await new DiscussionClient(target.diff.root).act(
-        row,
-        action as ThreadAction,
-        body,
-      );
+      const client = new DiscussionClient(target.diff.root);
+      if (action === "delete" || action === "edit") {
+        if (!message.comment) throw new Error("Missing comment");
+        await client.modify({ row, id: message.comment, action, body });
+      } else await client.act(row, action as ThreadAction, body);
       if (!this.rows.includes(row)) return;
+      if (!row.messages.length)
+        this.rows = this.rows.filter((item) => item !== row);
       this.counts(commentCounts(this.rows));
-      const html = card({ row, line: 0, selected: false });
+      if (this.page !== message.page) return;
+      const html = row.messages.length
+        ? card({ row, line: 0, selected: false })
+        : null;
       await this.panel?.webview.postMessage({ id, html });
     } catch {
-      if (this.rows.includes(row))
+      if (this.rows.includes(row) && this.page === message.page)
         await this.panel?.webview.postMessage({
           id,
           error: "Could not confirm the update. Check GitHub before retrying.",
@@ -254,8 +271,6 @@ export class Inbox implements v.Disposable {
         if (!this.activePath || this.panel !== panel) return;
         if (message?.action === "create") return this.create(message);
         if (message?.action) return this.act(message);
-        if (message === "native")
-          await this.showDiff(this.activePath, undefined, true);
         if (message === "review")
           await v.commands.executeCommand("branchlight.review");
       });

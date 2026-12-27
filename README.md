@@ -34,9 +34,9 @@ If available, the GitHub CLI looks up the current branch's PR number and target.
 
 The Changes tree shows the number of GitHub comments on each file, including replies. The review toolbar opens general PR comments and reviews. Claude and Linear posts on GitHub appear alongside other authors. No separate connection is needed.
 
-Line threads appear below the corresponding diff line. Resolved threads start collapsed. Other file threads includes outdated comments and threads without a reliable line match. Select **Cursor diff** to edit. Refresh the comparison to fetch new comments.
+Line threads appear below the corresponding diff line. Resolved threads start collapsed. Other file threads includes outdated comments and threads without a reliable line match. Use the right-hand overview to jump to additions, deletions, and threads. Refresh the comparison to fetch new comments.
 
-Hover over a line in the GitHub patch and click **+** to start a thread. Use **New PR comment** for a general note. Drafts stay in the current view until you select **Post on GitHub** or leave the file. Push local-only edits before commenting on those lines.
+Hover over a line in the GitHub patch and click **+** to start a thread. Drag down or up the line numbers, or Shift-click another **+** to extend a draft. Select consecutive eligible lines on one side of the patch. Edit or delete your own comments and replies when GitHub permits it. Deleting requires confirmation. Use **New PR comment** for a general note. Drafts stay in the current view until you select **Post on GitHub** or leave the file. Push local-only edits before commenting on those lines.
 
 **Reply** opens a draft. **Post reply on GitHub**, **Resolve on GitHub** and **Reopen on GitHub** update the shared PR using the current GitHub CLI account. Availability depends on GitHub permissions. Resolving a thread keeps the history. Marking a file reviewed stays local.
 

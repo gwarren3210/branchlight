@@ -5,6 +5,10 @@ import { gitEnvironment } from "./git";
 const run = promisify(execFile);
 type Author = { login: string };
 type Message = {
+  id?: string;
+  viewerDidAuthor?: boolean;
+  viewerCanUpdate?: boolean;
+  viewerCanDelete?: boolean;
   body: string;
   url: string;
   createdAt: string;
@@ -19,6 +23,8 @@ type RemoteThread = {
   path: string;
   line: number | null;
   diffSide: string;
+  startLine: number | null;
+  startDiffSide: string | null;
   viewerCanReply: boolean;
   viewerCanResolve: boolean;
   viewerCanUnresolve: boolean;
@@ -37,17 +43,19 @@ export type Discussion = {
   outdated?: boolean;
   path?: string;
   line?: number;
+  startLine?: number;
   head?: string;
   base?: string;
   left?: boolean;
 };
-const fields = "author{login} body url createdAt";
+const content = "author{login} body url createdAt";
+const fields = content + " id viewerDidAuthor viewerCanUpdate viewerCanDelete";
 const page = "pageInfo{hasNextPage endCursor}";
 const githubFields = {
   comments: fields,
-  reviews: fields + " state",
+  reviews: content + " state",
   reviewThreads:
-    "id path line diffSide viewerCanReply viewerCanResolve viewerCanUnresolve isResolved isOutdated comments(first:50){" +
+    "id path line diffSide startLine startDiffSide viewerCanReply viewerCanResolve viewerCanUnresolve isResolved isOutdated comments(first:50){" +
     page +
     " nodes{" +
     fields +
@@ -75,7 +83,35 @@ export type Pull = {
   state: string;
   url: string;
 };
-export type Anchor = { path: string; line: number; side: "LEFT" | "RIGHT" };
+export type Anchor = {
+  path: string;
+  line: number;
+  side: "LEFT" | "RIGHT";
+  startLine?: number;
+  startSide?: "LEFT" | "RIGHT";
+};
+export class CommentRange {
+  static from({
+    anchors,
+    start,
+    key,
+  }: {
+    anchors: ReadonlyMap<string, Anchor>;
+    start: string;
+    key: string;
+  }) {
+    const first = anchors.get(start),
+      last = anchors.get(key);
+    if (!first || !last || first.side !== last.side || first.path !== last.path)
+      return;
+    if (first.line === last.line) return last;
+    const [a, b] = first.line < last.line ? [first, last] : [last, first];
+    for (let n = a.line + 1; n < b.line; n++) {
+      if (anchors.get(a.side + n)?.path !== a.path) return;
+    }
+    return { ...b, startLine: a.line, startSide: a.side };
+  }
+}
 export function commentable(
   path: string,
   patch: string,
@@ -222,6 +258,10 @@ export class DiscussionClient {
         messages,
         path: thread.path,
         line: thread.line ?? undefined,
+        startLine:
+          thread.startDiffSide === thread.diffSide
+            ? (thread.startLine ?? undefined)
+            : undefined,
         left: thread.diffSide === "LEFT",
         base: info.baseRefOid,
         head: info.headRefOid,
@@ -283,6 +323,7 @@ export class DiscussionClient {
       messages: thread.comments.nodes,
       path: anchor.path,
       line: anchor.line,
+      startLine: anchor.startLine,
       left: anchor.side === "LEFT",
       base: pull.baseRefOid,
       head: pull.headRefOid,
@@ -290,6 +331,52 @@ export class DiscussionClient {
       canResolve: thread.viewerCanResolve,
       resolved: false,
     };
+  }
+  async modify({
+    row,
+    id,
+    action,
+    body,
+  }: {
+    row: Discussion;
+    id: string;
+    action: "edit" | "delete";
+    body?: string;
+  }) {
+    const message = row.messages.find((m) => m.id === id);
+    if (!id || !message?.viewerDidAuthor) throw new Error("Not your comment");
+    const kind = row.id ? "PullRequestReviewComment" : "IssueComment";
+    if (action === "delete") {
+      if (!message.viewerCanDelete) throw new Error("Cannot delete");
+      const result = await this.mutate(
+        "mutation($id:ID!){result:delete" +
+          kind +
+          "(input:{id:$id,clientMutationId:$id}){clientMutationId}}",
+        { id },
+      );
+      if (result.clientMutationId !== id)
+        throw new Error("Deletion not confirmed");
+      row.messages = row.messages.filter((m) => m !== message);
+      return;
+    }
+    if (action !== "edit" || !message.viewerCanUpdate || !body?.trim())
+      throw new Error("Cannot edit");
+    const field = row.id ? "pullRequestReviewComment" : "issueComment";
+    const idField = row.id ? "pullRequestReviewCommentId" : "id";
+    const result = await this.mutate(
+      "mutation($id:ID!,$body:String!){result:update" +
+        kind +
+        "(input:{" +
+        idField +
+        ":$id,body:$body}){updated:" +
+        field +
+        "{" +
+        fields +
+        "}}}",
+      { id, body },
+    );
+    if (result.updated?.id !== id) throw new Error("Edit not confirmed");
+    Object.assign(message, result.updated);
   }
   async act(row: Discussion, action: ThreadAction, body?: string) {
     const id = row.id;
