@@ -1,6 +1,6 @@
 # Branchlight
 
-Review a branch in Cursor or VS Code. Click the branch and checkmark icon in the Activity Bar to start reviewing automatically. Use the checkmark in the diff toolbar or Changes header to mark the current file reviewed and advance. You can also run **Branchlight: Open Branchlight** or click **Review** in the status bar. The extension only adds its own file and folder decorations during a review.
+Review a branch in Cursor or VS Code. Click the open book icon in the Activity Bar to start reviewing automatically. Use the checkmark in the diff toolbar or Changes header to mark the current file reviewed and advance. You can also run **Branchlight: Open Branchlight** or click **Review** in the status bar. The extension only adds its own file and folder decorations during a review.
 
 Use the files icon at the top of Branchlight to show all files committed at HEAD alongside deleted changes. The filter icon returns to changed files only. Unchanged folders start collapsed. Left-click a changed file for its diff or an unchanged file for its working copy. Right-click and choose **Open Working File**, or use the file shortcut on hover. Deleted files only have a diff. Use the checkmark to advance and the undo arrow to clear a review. The regular Explorer retains its normal click behavior. End review from the status bar or the sidebar menu.
 

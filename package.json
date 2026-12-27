@@ -3,7 +3,7 @@
   "displayName": "Branchlight",
   "publisher": "ka1ku",
   "description": "Review committed branch changes in the Explorer. Navigate diffs, track reviewed files and switch between changed files and the full tree.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "license": "UNLICENSED",
   "repository": {
