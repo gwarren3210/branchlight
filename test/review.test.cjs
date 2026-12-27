@@ -68,6 +68,31 @@ test("committed comparisons use the merge base even in a linked worktree", async
   assert.equal(change("D").removed, 1);
   assert.equal(change("R").oldPath, renamed);
   assert.equal(change("R").path, renamed + "2");
+  const untracked = randomUUID() + " space.txt";
+  writeFileSync(join(folder, untracked), before + "\n" + after);
+  const local = await repo.compare("HEAD", "Local Changes");
+  assert.deepEqual(
+    local.changes.map((x) => x.path).sort(),
+    [file, added, untracked].sort(),
+  );
+  const working = await repo.compare("main", "Working Tree");
+  assert.equal(working.changes.length, 5);
+  assert.equal(working.changes.find((c) => c.path === untracked).added, 2);
+  const reviewed = new Review(working.changes);
+  for (const item of working.changes) reviewed.toggle(item);
+  writeFileSync(join(folder, added), randomUUID());
+  const refreshed = await repo.refresh(working);
+  const remaining = new Review(
+    refreshed.changes,
+    Object.fromEntries(reviewed.reviewed),
+  );
+  assert.equal(remaining.reviewed.size, 4);
+  assert.equal(remaining.reviewed.has(added), false);
+  assert.deepEqual((await repo.compare("main")).changes, result.changes);
+  assert.equal(
+    git("-C", folder, "show", ":" + file).toString(),
+    await repo.blob(local.changes.find((c) => c.path === file).after),
+  );
   await assert.rejects(repo.compare("--help"));
 });
 test("navigation wraps and skips reviewed files", () => {

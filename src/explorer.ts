@@ -38,9 +38,11 @@ export class Explorer
   private folder = "";
   private reviewed = new Map<string, string>();
   private all?: string[];
+  private changes?: Change[];
   private readonly siblings = new Map<string, string[]>();
   reset(folder = "", review?: Review, files: Change[] = [], all?: string[]) {
-    if (this.all !== all) {
+    if (this.all !== all || this.changes !== review?.changes) {
+      this.changes = review?.changes;
       this.all = all;
       this.siblings.clear();
       const changed = new Set(review?.changes.map((f) => f.path));

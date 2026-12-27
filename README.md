@@ -18,7 +18,25 @@ Use Control and Option on macOS. Search the command palette for **Branchlight** 
 
 ## Comparison
 
-In a trusted local worktree, Branchlight runs Git against the merge base and HEAD. Staged, unstaged, and untracked edits are excluded. Both diff panes show read-only Git snapshots. If available, the GitHub CLI looks up the current branch's PR number and target. Disable this with `branchlight.autoDetectPullRequest`. Without a PR the default is origin's default branch, main or master. Fetch the latest remote refs yourself if needed. No checkout, writes to the repository, tracking service or GitHub review submission. Binary files and submodules are listed without text diffs.
+Use the comparison icon at the top of the sidebar to choose a mode.
+
+| Mode | Compared revisions |
+| --- | --- |
+| Working Tree (default) | Merge base to saved files, including staged, unstaged and non-ignored untracked files |
+| Branch | Merge base to local HEAD, including unpushed commits |
+| Local Changes | HEAD to saved files, including non-ignored untracked files |
+
+Working Tree and Local Changes open the working file on the right. Editing clears that file’s checkmark immediately. Save to update the list and counts. External changes are checked every five seconds while focused. Branch uses read-only snapshots. Each mode keeps separate progress.
+
+If available, the GitHub CLI looks up the current branch's PR number and target. Disable this with `branchlight.autoDetectPullRequest`. Without a PR the default is origin's default branch, main or master. Fetch the latest remote refs yourself if needed. No checkout, writes to the repository, tracking service or GitHub review submission. Binary files and submodules are listed without text diffs.
+
+## Discussions
+
+When GitHub CLI finds a PR, Discussions shows GitHub conversation comments, review summaries, decisions and inline threads. Claude and Linear integration posts on GitHub are labeled by author. Refresh from the discussion toolbar. Click a row to read it, use the file icon to open its diff, or follow the external link to reply at the source.
+
+Branchlight shows inline threads for current right-side anchors when the open file matches the PR revision. Other comments, including outdated and left-side threads, stay in Discussions. Local Claude chats are private and are never scanned.
+
+For issue-only comments, use **Branchlight: Connect or Disconnect Linear** to store a read-only personal Linear API key in Cursor secret storage. Submit a blank value to remove it. An inherited LINEAR_API_KEY is also supported. Branchlight looks up at most twelve issue identifiers in the PR title, description, branch and Linear integration comments through Linear’s GraphQL API. Discussion access is read-only.
 
 ## Build
 

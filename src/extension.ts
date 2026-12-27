@@ -1,6 +1,7 @@
+import { Inbox } from "./inbox";
 import * as v from "vscode";
 import { basename, join, relative } from "node:path";
-import { Repository, type Change, type Comparison } from "./git";
+import { Repository, type Change, type Comparison, type Mode } from "./git";
 import { Explorer, counts, type Entry } from "./explorer";
 import { Review } from "./review";
 
@@ -22,6 +23,12 @@ export function activate(ctx: v.ExtensionContext) {
     ctx.subscriptions.push(value);
     return value;
   };
+  const inbox = use(
+    new Inbox(ctx, async (path) => {
+      const file = session?.diff.changes.find((change) => change.path === path);
+      if (file) await open(file);
+    }),
+  );
   const explorer = use(new Explorer());
   const tree = use(
     v.window.createTreeView("branchlight.changed", {
@@ -55,6 +62,7 @@ export function activate(ctx: v.ExtensionContext) {
     show: () => cmd("branchlight.changed.focus"),
     toggle: () => (session ? stop() : start()),
     refresh: () => start(),
+    comparison: chooseComparison,
     base: () => chooseBase(),
     files: () => switchView(),
     changedOnly: () => session?.files && switchView(),
@@ -86,9 +94,14 @@ export function activate(ctx: v.ExtensionContext) {
     use(
       v.commands.registerCommand("branchlight." + name, async (arg?: Input) => {
         try {
-          if (name === "show") return await fn(arg);
-          if (!session && name !== "toggle" && name !== "base") await start();
-          if (session || name === "toggle" || name === "base") await fn(arg);
+          if (
+            !session &&
+            !["show", "toggle", "base", "refresh", "comparison"].includes(name)
+          ) {
+            await start();
+            if (!session) return;
+          }
+          await fn(arg);
         } catch (error) {
           void v.window.showErrorMessage(
             "Branchlight: " + String(error).slice(0, 320),
@@ -130,6 +143,12 @@ export function activate(ctx: v.ExtensionContext) {
   render();
   onVisibilityChanged();
   function updateReviewAction() {
+    const tab = v.window.tabGroups.activeTabGroup.activeTab?.input;
+    void cmd(
+      "setContext",
+      "branchlight.inDiff",
+      tab instanceof v.TabInputTextDiff && tab.original.scheme === scheme,
+    );
     const file = current(v.window.activeTextEditor?.document.uri);
     const state =
       file && v.window.activeTextEditor
@@ -148,7 +167,7 @@ export function activate(ctx: v.ExtensionContext) {
     if (!session) {
       tree.title = "Changes";
       tree.description = undefined;
-      tree.message = loading ? "Comparing committed changes…" : undefined;
+      tree.message = loading ? "Comparing changes…" : undefined;
       mode.text = loading ? "$(sync~spin) Branchlight" : "$(git-branch) Review";
       mode.tooltip = "Start Branchlight review · Ctrl+Alt+R";
       layout.hide();
@@ -199,13 +218,13 @@ export function activate(ctx: v.ExtensionContext) {
       total +
       (total && done === total ? " ✓ Complete" : " reviewed");
     tree.message = [
-      diff.branch + " → " + diff.base,
+      diff.mode + " · " + diff.branch + " → " + diff.base,
       !all && !shown.length
         ? total
           ? "All files reviewed."
           : generated
             ? "No files match your filters."
-            : "No committed changes."
+            : "No changes."
         : "",
       hide ? "Reviewed hidden" : "",
       generated ? "Generated hidden" : "",
@@ -226,7 +245,44 @@ export function activate(ctx: v.ExtensionContext) {
     if (!folder || folder.uri.scheme !== "file") return;
     return Repository.at(folder.uri.fsPath);
   }
-  async function start(existing?: Repository) {
+  async function chooseComparison() {
+    const options: { label: Mode; description: string }[] = [
+      {
+        label: "Working Tree",
+        description: "Branch base to saved files, including untracked files",
+      },
+      { label: "Branch", description: "Branch base to HEAD · committed only" },
+      {
+        label: "Local Changes",
+        description: "HEAD to saved files · uncommitted only",
+      },
+    ];
+    const choice = await v.window.showQuickPick(
+      options.map((option) => ({
+        ...option,
+        picked: option.label === session?.diff.mode,
+      })),
+      { title: "Branchlight · Compare changes" },
+    );
+    if (!choice) return;
+    const selected = current()?.path;
+    const wasDiff = v.window.tabGroups.activeTabGroup.activeTab?.input;
+    await start(undefined, choice.label);
+    if (
+      selected &&
+      wasDiff instanceof v.TabInputTextDiff &&
+      wasDiff.original.scheme === scheme
+    ) {
+      const file = session?.diff.changes.find(
+        (change) => change.path === selected,
+      );
+      if (file) await open(file);
+    }
+  }
+  async function start(
+    existing?: Repository,
+    comparison: Mode = session?.diff.mode ?? "Working Tree",
+  ) {
     if (loading) return;
     const focus = !tree.visible;
     loading = true;
@@ -236,29 +292,45 @@ export function activate(ctx: v.ExtensionContext) {
       if (!repo) return;
       const { branch } = await repo.identity();
       if (session && session.diff.branch !== branch) manual = undefined;
+      const local = comparison === "Local Changes";
       const pr = config().get<boolean>("autoDetectPullRequest")
         ? await repo.pullRequest().catch(() => undefined)
         : undefined;
-      if (pr && !pr.base && !manual)
+      if (!local && pr && !pr.base && !manual)
         throw new Error(
           "Fetch the PR base " +
             pr.baseRefName +
             " or run Choose Comparison Base.",
         );
-      const base =
-        manual ??
-        pr?.base ??
-        (await repo.defaultBase()) ??
-        (await v.window.showQuickPick(await repo.refs(), {
-          title: "Compare against",
-        }));
+      const base = local
+        ? "HEAD"
+        : (manual ??
+          pr?.base ??
+          (await repo.defaultBase()) ??
+          (await v.window.showQuickPick(await repo.refs(), {
+            title: "Compare against",
+          })));
       if (!base) return;
-      const diff = await repo.compare(base);
-      const key = "review:" + JSON.stringify([diff.root, diff.branch, base]);
-      const review = new Review(
-        diff.changes,
-        ctx.workspaceState.get<Record<string, string>>(key),
-      );
+      const diff = await repo.compare(base, comparison);
+      const key =
+        "review:" +
+        JSON.stringify([
+          diff.root,
+          diff.branch,
+          base,
+          ...(comparison === "Branch" ? [] : [comparison]),
+        ]);
+      const files = session?.files ? await repo.files(diff.head) : undefined;
+      const saved =
+        session?.key === key
+          ? Object.fromEntries(session.review.reviewed)
+          : ctx.workspaceState.get<Record<string, string>>(key);
+      const review = new Review(diff.changes, saved);
+      if (saved && Object.keys(saved).length !== review.reviewed.size)
+        void ctx.workspaceState.update(
+          key,
+          Object.fromEntries(review.reviewed),
+        );
       const initial = !session;
       session = {
         repo,
@@ -267,8 +339,9 @@ export function activate(ctx: v.ExtensionContext) {
         key,
         pr: pr?.number,
         selected: session?.selected,
-        files: session?.files ? await repo.files(diff.head) : undefined,
+        files,
       };
+      void inbox.load(session);
       if (initial && focus) {
         await cmd("branchlight.changed.focus");
         v.window.setStatusBarMessage(
@@ -287,6 +360,7 @@ export function activate(ctx: v.ExtensionContext) {
   }
   function stop() {
     session = undefined;
+    void inbox.load();
 
     manual = undefined;
     hide = false;
@@ -344,7 +418,7 @@ export function activate(ctx: v.ExtensionContext) {
   async function open(file?: Change) {
     if (!session) return;
     if (!file) return pick();
-    const { root, base } = session.diff;
+    const { root, base, mode: comparison } = session.diff;
     session.selected = file.path;
     await reveal(file.path);
     if (file.binary) {
@@ -362,8 +436,14 @@ export function activate(ctx: v.ExtensionContext) {
     await cmd(
       "vscode.diff",
       side(file.oldPath, file.before, "before"),
-      side(file.path, file.after, "after"),
-      basename(file.path) + " · " + base + " ↔ HEAD  " + counts(file),
+      comparison === "Branch" || file.status === "D"
+        ? side(file.path, file.after, "after")
+        : v.Uri.file(join(root, file.path)),
+      basename(file.path) +
+        " · " +
+        base +
+        (comparison === "Branch" ? " ↔ HEAD  " : " ↔ Working Tree  ") +
+        counts(file),
       { preview: true, preserveFocus: false },
     );
   }
@@ -411,6 +491,73 @@ export function activate(ctx: v.ExtensionContext) {
     );
     if (choice) await open(choice.file);
   }
+  let refreshing = false;
+  async function refreshWorkingTree() {
+    const active = session;
+    if (!active || loading || refreshing || active.diff.mode === "Branch")
+      return;
+    refreshing = true;
+    try {
+      const diff = await active.repo.refresh(active.diff);
+      if (active !== session || loading) return;
+      if (
+        diff.changes.length === active.diff.changes.length &&
+        diff.changes.every((file, i) => {
+          const old = active.diff.changes[i];
+          return (
+            file.path === old.path &&
+            file.oldPath === old.oldPath &&
+            file.version === old.version
+          );
+        })
+      )
+        return;
+      const review = new Review(
+        diff.changes,
+        Object.fromEntries(active.review.reviewed),
+      );
+      active.diff = diff;
+      active.review = review;
+      render();
+      await ctx.workspaceState.update(
+        active.key,
+        Object.fromEntries(review.reviewed),
+      );
+    } catch (error) {
+      console.warn("Branchlight refresh", error);
+    } finally {
+      refreshing = false;
+    }
+  }
+  use(
+    v.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+      if (
+        !session ||
+        session.diff.mode === "Branch" ||
+        !contentChanges.length ||
+        document.uri.scheme !== "file"
+      )
+        return;
+      const path = relative(session.diff.root, document.uri.fsPath);
+      if (!session.review.reviewed.delete(path)) return;
+      render();
+      void ctx.workspaceState.update(
+        session.key,
+        Object.fromEntries(session.review.reviewed),
+      );
+    }),
+  );
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  function scheduleRefresh() {
+    if (!session || session.diff.mode === "Branch") return;
+    clearTimeout(pending);
+    pending = setTimeout(refreshWorkingTree, 250);
+  }
+  use(v.workspace.onDidSaveTextDocument(scheduleRefresh));
+  use(v.workspace.onDidCreateFiles(scheduleRefresh));
+  use(v.workspace.onDidRenameFiles(scheduleRefresh));
+  use(v.workspace.onDidDeleteFiles(scheduleRefresh));
+  use({ dispose: () => clearTimeout(pending) });
   const timer = setInterval(async () => {
     const active = session;
     if (!active || loading || !v.window.state.focused) return;
@@ -421,6 +568,7 @@ export function activate(ctx: v.ExtensionContext) {
         stamp !== [active.diff.head, active.diff.target].join("\n")
       )
         await start();
+      else await refreshWorkingTree();
     } catch {
       if (session === active) {
         stop();

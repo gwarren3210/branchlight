@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -13,7 +16,9 @@ export type Change = {
   after: string;
   version: string;
 };
+export type Mode = "Working Tree" | "Branch" | "Local Changes";
 export type Comparison = {
+  mode: Mode;
   root: string;
   branch: string;
   head: string;
@@ -23,7 +28,7 @@ export type Comparison = {
   changes: Change[];
 };
 
-function gitEnvironment() {
+export function gitEnvironment() {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     GIT_TERMINAL_PROMPT: "0",
@@ -47,6 +52,10 @@ function gitEnvironment() {
 
 export class Repository {
   constructor(readonly root: string) {}
+  private readonly fingerprints = new Map<
+    string,
+    { stamp: string; version: string; added: number; binary: boolean }
+  >();
   private async git(...args: string[]) {
     const { stdout } = await run("git", ["--no-optional-locks", ...args], {
       cwd: this.root,
@@ -124,6 +133,17 @@ export class Repository {
       ),
     };
   }
+  async fileId(head: string, path: string) {
+    if (!/^[0-9a-f]{40,64}$/.test(head)) throw new Error("Invalid commit");
+    return (
+      await this.git(
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        head + ":" + path,
+      )
+    ).trim();
+  }
   async blob(id: string) {
     if (!/^[0-9a-f]{40,64}$/.test(id)) throw new Error("Invalid Git object");
     return this.git("cat-file", "blob", id);
@@ -139,7 +159,7 @@ export class Repository {
       )
     ).trim();
   }
-  async compare(base: string): Promise<Comparison> {
+  async compare(base: string, mode: Mode = "Branch"): Promise<Comparison> {
     const { head, branch } = await this.identity();
     const target = (
       await this.git(
@@ -150,6 +170,18 @@ export class Repository {
       )
     ).trim();
     const ancestor = (await this.git("merge-base", target, head)).trim();
+    return this.refresh({
+      root: this.root,
+      head,
+      target,
+      branch,
+      base,
+      ancestor,
+      mode,
+    });
+  }
+  async refresh(snapshot: Omit<Comparison, "changes">): Promise<Comparison> {
+    const { ancestor, head, mode } = snapshot;
     const raw = await this.git(
       "diff",
       "--no-ext-diff",
@@ -160,12 +192,83 @@ export class Repository {
       "--numstat",
       "-z",
       ancestor,
-      head,
+      ...(mode === "Branch" ? [head] : []),
       "--",
     );
     const changes = Repository.parse(raw);
+    if (mode !== "Branch") await this.includeWorkingFiles(changes);
     changes.sort((a, b) => a.path.localeCompare(b.path));
-    return { root: this.root, head, target, branch, base, ancestor, changes };
+    return { ...snapshot, changes };
+  }
+  private async includeWorkingFiles(changes: Change[]) {
+    const untracked = await this.git(
+      "ls-files",
+      "--others",
+      "--exclude-standard",
+      "-z",
+    );
+    const paths = new Set(changes.map((file) => file.path));
+    for (const path of untracked.split("\0")) {
+      if (!path || paths.has(path) || path.endsWith("/")) continue;
+      changes.push({
+        path,
+        oldPath: path,
+        status: "A",
+        before: "",
+        after: "",
+        version: "untracked",
+        binary: false,
+        added: 0,
+        removed: 0,
+      });
+    }
+    const dirty = changes.filter((file) => !file.after && file.status !== "D");
+    const pending = new Set(dirty.map((file) => file.path));
+    for (const path of this.fingerprints.keys())
+      if (!pending.has(path)) this.fingerprints.delete(path);
+    for (let i = 0; i < dirty.length; i += 8)
+      await Promise.all(
+        dirty.slice(i, i + 8).map((file) => this.fingerprint(file)),
+      );
+  }
+  private async fingerprint(file: Change) {
+    const path = join(this.root, file.path);
+    const stat = await lstat(path);
+    if (!stat.isFile() || stat.size > 32 * 1024 * 1024) {
+      file.binary = true;
+      file.version += ":" + stat.size + ":" + stat.mtimeMs;
+      return;
+    }
+    const stamp = [
+      stat.ino,
+      stat.ctimeMs,
+      stat.mtimeMs,
+      stat.size,
+      file.version,
+    ].join(":");
+    const cached = this.fingerprints.get(file.path);
+    if (cached?.stamp === stamp) {
+      file.version = cached.version;
+      file.added = cached.added;
+      file.binary = cached.binary;
+      return;
+    }
+    const data = await readFile(path);
+    if (file.version === "untracked") {
+      file.binary = data.subarray(0, 8000).includes(0);
+      if (!file.binary) {
+        for (let i = data.indexOf(10); i >= 0; i = data.indexOf(10, i + 1))
+          file.added++;
+        if (data.length && data.at(-1) !== 10) file.added++;
+      }
+    }
+    file.version += ":" + createHash("sha256").update(data).digest("hex");
+    this.fingerprints.set(file.path, {
+      stamp,
+      version: file.version,
+      added: file.added,
+      binary: file.binary,
+    });
   }
   private static parse(raw: string) {
     const tokens = raw.split("\0");
