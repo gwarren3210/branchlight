@@ -1,6 +1,8 @@
-# Branchlight
+# <img src="assets/icon.png" width="40" alt=""> Branchlight
 
-Review your coding agent’s changes as it works in Cursor or VS Code. Switch from the diff to the full project tree to find code the agent missed. When a file changes again, only that file loses its review checkmark.
+**Code reviews made easy.** Review diffs in context, track your progress, and resolve GitHub comments right in Cursor or VS Code.
+
+Switch between changed files and the full project tree without leaving your review. If you or your coding agent edit a file, only that file loses its review checkmark.
 
 [![Reviewing formatReceipt.ts in a sample pull request](docs/branchlight.jpg)](docs/branchlight.mp4)
 
@@ -12,7 +14,7 @@ In this animated sample PR, **All Files** reveals an unchanged currency formatte
 
 [Get Branchlight on Open VSX](https://open-vsx.org/extension/ka1ku/branchlight) or search for `ka1ku.branchlight` in Cursor’s Extensions view.
 
-To install manually, [download the Branchlight VSIX](https://open-vsx.org/api/ka1ku/branchlight/0.11.0/file/ka1ku.branchlight-0.11.0.vsix). In Cursor or VS Code, open the Command Palette and run **Extensions: Install from VSIX…**. Select the downloaded file and reload if prompted.
+To install manually, [download the Branchlight VSIX](https://github.com/ka1ku/branchlight/releases/latest/download/branchlight.vsix). In Cursor or VS Code, open the Command Palette and run **Extensions: Install from VSIX…**. Select the downloaded file and reload if prompted.
 
 Open a Git repository and click the **open book** in the Activity Bar.
 

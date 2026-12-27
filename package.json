@@ -2,8 +2,8 @@
   "name": "branchlight",
   "displayName": "Branchlight",
   "publisher": "ka1ku",
-  "description": "Review branch commits and local changes in Cursor and VS Code.",
-  "version": "0.11.0",
+  "description": "Code reviews made easy. Review diffs in context, track your progress, and resolve GitHub comments right in Cursor or VS Code.",
+  "version": "0.11.1",
   "private": true,
   "license": "UNLICENSED",
   "repository": {
@@ -401,5 +401,6 @@
         "contents": "Open a Git worktree to start reviewing.\n[Open Folder](command:workbench.action.files.openFolder)"
       }
     ]
-  }
+  },
+  "icon": "assets/icon.png"
 }
