@@ -49,6 +49,10 @@ test("committed comparisons use the merge base even in a linked worktree", async
   writeFileSync(join(folder, added), randomUUID());
   const repo = await Repository.at(folder);
   const result = await repo.compare("main");
+  assert.deepEqual(
+    (await repo.files(result.head)).sort(),
+    [file, added, renamed + "2"].sort(),
+  );
   assert.equal(result.branch, branch);
   assert.equal(result.changes.length, 4);
   assert.equal(

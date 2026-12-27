@@ -62,6 +62,12 @@ export class Repository {
       (await repo.git("rev-parse", "--show-toplevel")).trimEnd(),
     );
   }
+  async files(head: string) {
+    if (!/^[a-f0-9]{40,64}$/.test(head)) throw new Error("Invalid commit");
+    return (await this.git("ls-tree", "-r", "--name-only", "-z", head))
+      .split("\0")
+      .filter(Boolean);
+  }
   async refs() {
     return (
       await this.git(

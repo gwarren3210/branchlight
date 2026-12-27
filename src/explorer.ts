@@ -37,7 +37,29 @@ export class Explorer
   readonly onDidChangeFileDecorations = this.badgeEvent.event;
   private folder = "";
   private reviewed = new Map<string, string>();
-  reset(folder = "", review?: Review, files: Change[] = []) {
+  private all?: string[];
+  private readonly siblings = new Map<string, string[]>();
+  reset(folder = "", review?: Review, files: Change[] = [], all?: string[]) {
+    if (this.all !== all) {
+      this.all = all;
+      this.siblings.clear();
+      const changed = new Set(review?.changes.map((f) => f.path));
+      const seen = new Set<string>();
+      for (const path of all ?? []) {
+        if (changed.has(path)) continue;
+        let child = path;
+        while (!seen.has(child)) {
+          seen.add(child);
+          const dir = dirname(child);
+          const parent = dir === "." ? "" : dir;
+          const children = this.siblings.get(parent) ?? [];
+          children.push(child);
+          this.siblings.set(parent, children);
+          if (!parent) break;
+          child = parent;
+        }
+      }
+    }
     this.folder = folder;
     this.reviewed = review?.reviewed ?? new Map();
     this.nodes.clear();
@@ -105,7 +127,22 @@ export class Explorer
       return this.marks.get(relative(this.folder, uri.fsPath));
   }
   getChildren(entry?: Entry) {
-    return (entry ?? this.root).children;
+    const parent = entry ?? this.root;
+    const extra = this.siblings.get(parent.path);
+    if (!extra) return parent.children;
+    const children = [...parent.children];
+    for (const path of extra) {
+      if (this.nodes.has(path)) continue;
+      children.push({ path, parent: entry, children: [] });
+    }
+    return children.sort(
+      (a, b) =>
+        Number(this.isFolder(b)) - Number(this.isFolder(a)) ||
+        a.path.localeCompare(b.path),
+    );
+  }
+  private isFolder(entry: Entry) {
+    return entry.children.length > 0 || this.siblings.has(entry.path);
   }
   getParent(entry: Entry) {
     return entry.parent;
@@ -117,19 +154,39 @@ export class Explorer
     const f = entry.file;
     const item = new v.TreeItem(
       v.Uri.file(join(this.folder, entry.path)),
-      f ? v.TreeItemCollapsibleState.None : v.TreeItemCollapsibleState.Expanded,
+      !this.isFolder(entry)
+        ? v.TreeItemCollapsibleState.None
+        : entry.children.length
+          ? v.TreeItemCollapsibleState.Expanded
+          : v.TreeItemCollapsibleState.Collapsed,
     );
     item.id = entry.path;
+    if (!f && !this.isFolder(entry)) {
+      item.contextValue = "unchanged";
+      item.command = {
+        command: "branchlight.source",
+        title: "Open Working File",
+        arguments: [entry],
+      };
+    }
     if (f) {
-      item.contextValue = "change";
-      item.description = counts(f);
+      const reviewed = this.reviewed.has(f.path);
+      item.contextValue =
+        f.status === "D"
+          ? reviewed
+            ? "reviewedDeleted"
+            : "deleted"
+          : reviewed
+            ? "reviewed"
+            : "change";
+      item.description = reviewed ? "Reviewed" : counts(f);
       item.label = basename(f.path);
       item.tooltip =
         (f.oldPath !== f.path ? f.oldPath + " → " : "") +
         f.path +
         " · " +
         counts(f);
-      if (this.reviewed.has(f.path))
+      if (reviewed)
         item.iconPath = new v.ThemeIcon(
           "check",
           new v.ThemeColor("testing.iconPassed"),

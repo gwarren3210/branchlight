@@ -13,6 +13,7 @@ type Session = {
   key: string;
   pr?: number;
   selected?: string;
+  files?: string[];
 };
 type Input = v.Uri | Entry | undefined;
 
@@ -25,7 +26,7 @@ export function activate(ctx: v.ExtensionContext) {
   const tree = use(
     v.window.createTreeView("branchlight.changed", {
       treeDataProvider: explorer,
-      showCollapseAll: true,
+      showCollapseAll: false,
     }),
   );
   const mode = use(
@@ -56,11 +57,21 @@ export function activate(ctx: v.ExtensionContext) {
     refresh: () => start(),
     base: () => chooseBase(),
     files: () => switchView(),
+    changedOnly: () => session?.files && switchView(),
     next: () => move(1),
     previous: () => move(-1),
     review: toggleReview,
+    mark: (arg) => toggleReview(arg, true),
+    unmark: (arg) => toggleReview(arg, false),
     open: (arg) => open(current(arg)),
-    source: (arg) => source(current(arg)),
+    source: (arg) => {
+      if (arg && !(arg instanceof v.Uri) && !arg.file && session)
+        return cmd(
+          "vscode.open",
+          v.Uri.file(join(session.diff.root, arg.path)),
+        );
+      return source(current(arg));
+    },
     pick: () => pick(),
     hide: () => {
       hide = !hide;
@@ -106,21 +117,36 @@ export function activate(ctx: v.ExtensionContext) {
   layout.name = "Branchlight file layout";
   layout.command = "branchlight.files";
   if (v.workspace.workspaceFolders?.length) mode.show();
-  function updateLayout() {
-    layout.text = tree.visible
-      ? "$(list-tree) Changed only"
-      : "$(files) All files";
-    layout.tooltip =
-      "Switch to " +
-      (tree.visible ? "Explorer" : "Branchlight") +
-      " · Ctrl+Alt+F";
+  function onVisibilityChanged() {
+    if (
+      tree.visible &&
+      !session &&
+      !loading &&
+      v.workspace.workspaceFolders?.length
+    )
+      void cmd("branchlight.refresh");
   }
-  use(tree.onDidChangeVisibility(updateLayout));
+  use(tree.onDidChangeVisibility(onVisibilityChanged));
   render();
+  onVisibilityChanged();
+  function updateReviewAction() {
+    const file = current(v.window.activeTextEditor?.document.uri);
+    const state =
+      file && v.window.activeTextEditor
+        ? session?.review.reviewed.has(file.path)
+          ? "reviewed"
+          : "pending"
+        : "none";
+    void cmd("setContext", "branchlight.current", state);
+  }
+  use(v.window.onDidChangeActiveTextEditor(updateReviewAction));
   function render() {
+    updateReviewAction();
+    void cmd("setContext", "branchlight.all", !!session?.files);
     void cmd("setContext", "branchlight.active", !!session);
     void cmd("setContext", "branchlight.loading", loading);
     if (!session) {
+      tree.title = "Changes";
       tree.description = undefined;
       tree.message = loading ? "Comparing committed changes…" : undefined;
       mode.text = loading ? "$(sync~spin) Branchlight" : "$(git-branch) Review";
@@ -160,13 +186,21 @@ export function activate(ctx: v.ExtensionContext) {
       " · " +
       done +
       " reviewed · Click to end review";
-    updateLayout();
+    const all = !!session.files;
+    tree.title = all ? "All Files" : "Changes";
+    layout.text = all ? "$(files) All files" : "$(list-tree) Changed only";
+    layout.tooltip =
+      (all ? "Show Changed Files Only" : "Show All Files") + " · Ctrl+Alt+F";
     layout.show();
     tree.description =
-      (pr ? "#" + pr + " · " : "") + done + "/" + total + " reviewed";
+      (pr ? "#" + pr + " · " : "") +
+      done +
+      "/" +
+      total +
+      (total && done === total ? " ✓ Complete" : " reviewed");
     tree.message = [
       diff.branch + " → " + diff.base,
-      !shown.length
+      !all && !shown.length
         ? total
           ? "All files reviewed."
           : generated
@@ -178,7 +212,7 @@ export function activate(ctx: v.ExtensionContext) {
     ]
       .filter(Boolean)
       .join(" · ");
-    explorer.reset(diff.root, review, shown);
+    explorer.reset(diff.root, review, shown, session.files);
   }
   async function repository() {
     if (session) return session.repo;
@@ -194,6 +228,7 @@ export function activate(ctx: v.ExtensionContext) {
   }
   async function start(existing?: Repository) {
     if (loading) return;
+    const focus = !tree.visible;
     loading = true;
     render();
     try {
@@ -232,8 +267,9 @@ export function activate(ctx: v.ExtensionContext) {
         key,
         pr: pr?.number,
         selected: session?.selected,
+        files: session?.files ? await repo.files(diff.head) : undefined,
       };
-      if (initial) {
+      if (initial && focus) {
         await cmd("branchlight.changed.focus");
         v.window.setStatusBarMessage(
           "Branchlight · " +
@@ -269,14 +305,17 @@ export function activate(ctx: v.ExtensionContext) {
     await start(repo);
   }
   async function switchView() {
-    const toExplorer = tree.visible;
-    await cmd(
-      toExplorer
-        ? "workbench.files.action.focusFilesExplorer"
-        : "branchlight.changed.focus",
-    );
-    const selected = current()?.path ?? session?.selected;
-    if (selected) await reveal(selected, !toExplorer);
+    const active = session;
+    if (!active || loading) return;
+    const files = active.files
+      ? undefined
+      : await active.repo.files(active.diff.head);
+    if (active !== session) return;
+    active.files = files;
+    render();
+    if (!tree.visible) await cmd("branchlight.changed.focus");
+    const selected = current()?.path ?? active.selected;
+    if (selected) await reveal(selected, true);
   }
   function current(arg?: Input) {
     if (!session) return;
@@ -343,12 +382,13 @@ export function activate(ctx: v.ExtensionContext) {
     const next = session.review.step({ path, visible: shown, direction });
     if (next) await open(next);
   }
-  async function toggleReview(arg?: Input) {
+  async function toggleReview(arg?: Input, desired?: boolean) {
     if (!session) return;
     const file = current(arg);
     if (!file)
       return v.window.showInformationMessage("Select a changed file first.");
     const { review, key } = session;
+    if (review.reviewed.has(file.path) === desired) return;
     const marked = review.toggle(file);
     const next = marked
       ? review.step({ path: file.path, visible: shown, skipReviewed: true })
@@ -356,10 +396,6 @@ export function activate(ctx: v.ExtensionContext) {
     render();
     await ctx.workspaceState.update(key, Object.fromEntries(review.reviewed));
     if (next) await open(next);
-    else if (marked)
-      void v.window.showInformationMessage(
-        "Branchlight · All visible files reviewed.",
-      );
   }
   async function pick() {
     const choice = await v.window.showQuickPick(
