@@ -1,6 +1,22 @@
 # Branchlight
 
-Review a branch in Cursor or VS Code. Click the open book icon in the Activity Bar to start reviewing automatically. Use the checkmark in the diff toolbar or Changes header to mark the current file reviewed and advance. You can also run **Branchlight: Open Branchlight** or click **Review** in the status bar. The extension only adds its own file and folder decorations during a review.
+Review your coding agent’s changes as it works in Cursor or VS Code. Switch from the diff to the full project tree to find code the agent missed. When a file changes again, only that file loses its review checkmark.
+
+[![Branchlight walkthrough showing a receipt diff in the project tree](docs/branchlight.jpg)](docs/branchlight.mp4)
+
+[Watch the 24-second demo](docs/branchlight.mp4) · Illustrated walkthrough with sample code
+
+## Install in Cursor or VS Code
+
+1. [Download the latest Branchlight VSIX](https://github.com/ka1ku/branchlight/releases/latest/download/branchlight.vsix) while signed in to GitHub with access to this repository.
+2. In Cursor or VS Code, press **Cmd+Shift+P** on Mac or **Ctrl+Shift+P** on Windows and Linux. Run **Extensions: Install from VSIX…** and select the downloaded file.
+3. Open a Git repository and click the **open book** in the Activity Bar. Reload the window if prompted.
+
+Git is required. For automatic PR detection and GitHub comments, install the [GitHub CLI](https://cli.github.com/) and run `gh auth login`. Local review works without it.
+
+## Review a branch
+
+Use the checkmark in the diff toolbar or Changes header to mark the current file reviewed and advance. You can also run **Branchlight: Open Branchlight** or click **Review** in the status bar. The extension only adds its own file and folder decorations during a review.
 
 Use the files icon at the top of Branchlight to show all files committed at HEAD alongside deleted changes. The filter icon returns to changed files only. Unchanged folders start collapsed. Left-click a changed file for its diff or an unchanged file for its working copy. Right-click and choose **Open Working File**, or use the file shortcut on hover. Deleted files only have a diff. Use the checkmark to advance and the undo arrow to clear a review. The regular Explorer retains its normal click behavior. End review from the status bar or the sidebar menu.
 
@@ -28,7 +44,7 @@ Use the comparison icon at the top of the sidebar to choose a mode.
 
 In the native diff, Working Tree and Local Changes open the working file on the right. Editing clears that file’s checkmark immediately. Save to update the list and counts. External changes are checked every five seconds while focused. Branch uses read-only snapshots. Each mode keeps separate progress.
 
-If available, the GitHub CLI looks up the current branch's PR number and target. Disable this with `branchlight.autoDetectPullRequest`. Without a PR the default is origin's default branch, main or master. Fetch the latest remote refs yourself if needed. No checkout, writes to the repository, tracking service or GitHub review submission. Binary files and submodules are listed without text diffs.
+If available, the GitHub CLI looks up the current branch's PR number and target. Disable this with `branchlight.autoDetectPullRequest`. Without a PR the default is origin's default branch, main or master. Fetch the latest remote refs yourself if needed. Review progress stays local. Posting comments and resolving threads update GitHub. Binary files and submodules are listed without text diffs.
 
 ## PR comments
 
