@@ -24,9 +24,10 @@ export function activate(ctx: v.ExtensionContext) {
     ctx.subscriptions.push(value);
     return value;
   };
+  const explorer = use(new Explorer());
   const inbox = use(
     new Inbox(
-      ctx,
+      (counts) => explorer.setComments(counts),
       async (path, focus, native) => {
         const file = session?.diff.changes.find(
           (change) => change.path === path,
@@ -36,7 +37,6 @@ export function activate(ctx: v.ExtensionContext) {
       updateReviewAction,
     ),
   );
-  const explorer = use(new Explorer());
   const tree = use(
     v.window.createTreeView("branchlight.changed", {
       treeDataProvider: explorer,

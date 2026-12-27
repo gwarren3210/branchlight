@@ -4,81 +4,65 @@ const { randomUUID } = require("node:crypto");
 const {
   anchorLine,
   DiscussionClient,
-  issueKeys,
+  commentCounts,
   source,
 } = require("../out/discussion");
 
-test("review providers and linked issue references", () => {
+test("GitHub review author labels", () => {
   assert.equal(source({ login: "claude[bot]" }), "Claude");
   assert.equal(source({ login: "linear-code" }), "Linear");
   assert.equal(source({ login: "claude-fan" }), "GitHub");
   assert.equal(source(null), "GitHub");
-  assert.deepEqual(
-    issueKeys(
-      "work/AB-123 and AB-123 https://linear.app/org/issue/DEV-987/title",
-    ),
-    ["AB-123", "DEV-987"],
+});
+test("counts replies by file and excludes general comments", () => {
+  const path = randomUUID();
+  assert.equal(
+    commentCounts([
+      { path, messages: [{}, {}] },
+      { path, messages: [{}] },
+      { messages: [{}] },
+    ]).get(path),
+    3,
   );
 });
-test("Linear pagination groups replies under the resolved parent", async (t) => {
+test("GitHub actions require permission and confirmed server responses", async (t) => {
+  const client = new DiscussionClient(process.cwd());
   const id = randomUUID(),
-    token = randomUUID(),
-    cursor = randomUUID();
-  const message = {
-    body: randomUUID(),
-    createdAt: new Date().toISOString(),
-    url: "https://linear.app/" + id,
-    user: { displayName: randomUUID() },
+    body = randomUUID();
+  const row = {
+    id,
+    messages: [],
+    canReply: true,
+    canResolve: true,
+    resolved: false,
   };
-  const request = t.mock.method(globalThis, "fetch", async (url, opts) => {
-    assert.equal(url, "https://api.linear.app/graphql");
-    assert.equal(opts.headers.Authorization, token);
-    const vars = JSON.parse(opts.body).variables;
-    assert.equal(vars.key, "AB-123");
-    if (vars.cursor) assert.equal(vars.cursor, cursor);
-    const nodes = vars.cursor
-      ? [{ ...message, id, resolvedAt: message.createdAt }]
-      : [
-          {
-            ...message,
-            createdAt: new Date(Date.now() + 10000).toISOString(),
-            id: randomUUID(),
-            parentId: id,
-          },
-        ];
-    return Response.json({
-      data: {
-        issue: {
-          comments: {
-            nodes,
-            pageInfo: { hasNextPage: !vars.cursor, endCursor: cursor },
-          },
-        },
+  const calls = t.mock.method(client, "mutate", async (query, variables) => {
+    assert.equal(variables.id, id);
+    if (query.includes("addPullRequestReviewThreadReply")) {
+      assert.equal(variables.body, body);
+      return { comment: { body, url: "https://github.com/" + randomUUID() } };
+    }
+    const resolved = !query.includes("unresolveReviewThread");
+    return {
+      thread: {
+        id,
+        isResolved: resolved,
+        viewerCanReply: true,
+        viewerCanResolve: !resolved,
+        viewerCanUnresolve: resolved,
       },
-    });
+    };
   });
-  const rows = await new DiscussionClient(process.cwd()).linear(
-    "AB-123",
-    token,
-  );
-  assert.equal(request.mock.callCount(), 2);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].messages.length, 2);
-  assert.equal(rows[0].messages[0].author.login, message.user.displayName);
-  assert.equal(rows[0].resolved, true);
+  await client.act(row, "reply", body);
+  assert.equal(row.messages[0].body, body);
+  await client.act(row, "resolve");
+  assert.equal(row.resolved, true);
+  await assert.rejects(client.act(row, "resolve"));
+  await client.act(row, "reopen");
+  assert.equal(row.resolved, false);
+  await assert.rejects(client.act(row, "reply", " "));
+  assert.equal(calls.mock.callCount(), 3);
 });
-test("Linear access failure does not expose credentials", async (t) => {
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async () => new Response(null, { status: 401 }),
-  );
-  await assert.rejects(
-    new DiscussionClient(process.cwd()).linear("AB-123", randomUUID()),
-    { message: "Linear request failed" },
-  );
-});
-
 test("inline comments follow shifted code and skip missing or ambiguous anchors", () => {
   const body = randomUUID();
   const prefix = randomUUID();

@@ -3,7 +3,7 @@
   "displayName": "Branchlight",
   "publisher": "ka1ku",
   "description": "Review branch commits and local changes in Cursor and VS Code.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "license": "UNLICENSED",
   "repository": {
@@ -150,36 +150,6 @@
         "title": "Choose Comparison Mode",
         "category": "Branchlight",
         "icon": "$(git-compare)"
-      },
-      {
-        "command": "branchlight.linear",
-        "title": "Connect or Disconnect Linear",
-        "category": "Branchlight",
-        "icon": "$(plug)"
-      },
-      {
-        "command": "branchlight.discussionRefresh",
-        "title": "Refresh Discussions",
-        "category": "Branchlight",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "branchlight.read",
-        "title": "Read Discussion",
-        "category": "Branchlight",
-        "icon": "$(comment)"
-      },
-      {
-        "command": "branchlight.locate",
-        "title": "Open File Diff",
-        "category": "Branchlight",
-        "icon": "$(go-to-file)"
-      },
-      {
-        "command": "branchlight.web",
-        "title": "Open Original Discussion",
-        "category": "Branchlight",
-        "icon": "$(link-external)"
       }
     ],
     "keybindings": [
@@ -230,13 +200,6 @@
           "id": "branchlight.changed",
           "name": "Changes",
           "contextualTitle": "Branchlight",
-          "icon": "assets/branchlight.svg"
-        },
-        {
-          "id": "branchlight.discussion",
-          "name": "Discussions",
-          "visibility": "collapsed",
-          "when": "branchlight.active",
           "icon": "assets/branchlight.svg"
         }
       ]
@@ -336,16 +299,6 @@
           "command": "branchlight.toggle",
           "when": "view == branchlight.changed && branchlight.active",
           "group": "branchlight@3"
-        },
-        {
-          "command": "branchlight.linear",
-          "when": "view == branchlight.discussion",
-          "group": "navigation@1"
-        },
-        {
-          "command": "branchlight.discussionRefresh",
-          "when": "view == branchlight.discussion",
-          "group": "navigation@0"
         }
       ],
       "view/item/context": [
@@ -368,16 +321,6 @@
           "command": "branchlight.source",
           "when": "view == branchlight.changed && viewItem =~ /^(change|reviewed|unchanged)$/",
           "group": "inline@1"
-        },
-        {
-          "command": "branchlight.read",
-          "when": "view == branchlight.discussion && viewItem == anchored",
-          "group": "inline@0"
-        },
-        {
-          "command": "branchlight.web",
-          "when": "view == branchlight.discussion",
-          "group": "inline@1"
         }
       ],
       "commandPalette": [
@@ -391,18 +334,6 @@
         },
         {
           "command": "branchlight.changedOnly",
-          "when": "false"
-        },
-        {
-          "command": "branchlight.read",
-          "when": "false"
-        },
-        {
-          "command": "branchlight.locate",
-          "when": "false"
-        },
-        {
-          "command": "branchlight.web",
           "when": "false"
         }
       ]

@@ -36,6 +36,11 @@ export class Explorer
   readonly onDidChangeTreeData = this.treeEvent.event;
   readonly onDidChangeFileDecorations = this.badgeEvent.event;
   private folder = "";
+  private comments = new Map<string, number>();
+  setComments(counts: Map<string, number>) {
+    this.comments = counts;
+    this.treeEvent.fire();
+  }
   private reviewed = new Map<string, string>();
   private all?: string[];
   private changes?: Change[];
@@ -182,6 +187,10 @@ export class Explorer
             ? "reviewed"
             : "change";
       item.description = reviewed ? "Reviewed" : counts(f);
+      const comments = this.comments.get(f.path);
+      if (comments)
+        item.description +=
+          "  ·  " + comments + (comments === 1 ? " comment" : " comments");
       item.label = basename(f.path);
       item.tooltip =
         (f.oldPath !== f.path ? f.oldPath + " → " : "") +

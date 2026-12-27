@@ -9,6 +9,7 @@ test("review page places each thread immediately after its own side's line and e
     line: 1,
     selected: false,
     row: {
+      id: randomUUID(),
       left,
       resolved: left,
       source: "GitHub",
@@ -37,7 +38,7 @@ test("review page places each thread immediately after its own side's line and e
   assert.ok(page.indexOf("Removed <strong>review") < page.indexOf(after));
   assert.ok(page.indexOf(after) < page.indexOf("Added <strong>review"));
   assert.doesNotMatch(page, /<script>alert|<img|href="command:/);
-  assert.match(page, /<details open>/);
+  assert.match(page, /<details [^>]*open>/);
 });
 
 test("files without comments retain the toolbar and working review actions", () => {

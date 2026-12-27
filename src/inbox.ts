@@ -1,32 +1,19 @@
 import * as v from "vscode";
-import { reviewPage } from "./reviewPage";
+import { reviewPage, card, type Card } from "./reviewPage";
 import { basename, join } from "node:path";
-import { anchorLine, DiscussionClient, type Discussion } from "./discussion";
+import {
+  type ThreadAction,
+  commentCounts,
+  anchorLine,
+  DiscussionClient,
+  type Discussion,
+} from "./discussion";
 import { type Comparison, Repository } from "./git";
 
 type Target = { diff: Comparison; pr?: number };
-const author = (row: Discussion) => row.messages[0].author?.login ?? "Unknown";
-const summary = (row: Discussion) =>
-  row.messages[0].body
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/[#*>\r\n]+/g, " ")
-    .trim()
-    .replace(/\s+/g, " ")
-    .slice(0, 120);
-const contents = (row: Discussion) =>
-  row.messages
-    .map((m) =>
-      [m.author?.login ?? "Unknown", m.createdAt, m.url, "", m.body].join("\n"),
-    )
-    .join("\n\n---\n\n");
-
-export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
+export class Inbox implements v.Disposable {
   private rows: Discussion[] = [];
-  private readonly events = new v.EventEmitter<void>();
-  readonly onDidChangeTreeData = this.events.event;
-  private readonly view = v.window.createTreeView("branchlight.discussion", {
-    treeDataProvider: this,
-  });
+  private readonly busy = new Set<string>();
   private panel?: v.WebviewPanel;
   private generation = 0;
   private request = 0;
@@ -38,162 +25,76 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
     if (this.panel) void this.panel.webview.postMessage({ reviewed });
   }
   private target?: Target;
-  private readonly subscriptions: v.Disposable[] = [];
-  private readonly documents = new Map<string, string>();
   constructor(
-    private readonly ctx: v.ExtensionContext,
+    private readonly counts: (counts: Map<string, number>) => void,
     private readonly showDiff: (
       path: string,
       focus?: Discussion,
       native?: boolean,
     ) => Promise<void>,
     private readonly onFocus: () => void,
-  ) {
-    const command = v.commands.registerCommand;
-    this.subscriptions.push(
-      this.view,
-      this.events,
-      v.workspace.registerTextDocumentContentProvider(
-        "branchlight-discussion",
-        {
-          provideTextDocumentContent: (uri) =>
-            this.documents.get(uri.toString()) ?? "",
-        },
-      ),
-      v.workspace.onDidCloseTextDocument((doc) =>
-        this.documents.delete(doc.uri.toString()),
-      ),
-      command("branchlight.discussionRefresh", () => this.load(this.target)),
-      command("branchlight.linear", () => this.connect()),
-      command("branchlight.read", (row: Discussion) => this.read(row)),
-      command("branchlight.web", (row: Discussion) => {
-        const uri = v.Uri.parse(row.messages[0].url);
-        if (uri.scheme === "https") return v.env.openExternal(uri);
-      }),
-      command("branchlight.locate", (row: Discussion) =>
-        this.showDiff(row.path!, row),
-      ),
-    );
-  }
+  ) {}
   dispose() {
     this.generation++;
     this.close();
-    for (const sub of this.subscriptions) sub.dispose();
-  }
-  getChildren() {
-    return this.rows;
-  }
-  getTreeItem(row: Discussion) {
-    const item = new v.TreeItem(summary(row) || author(row));
-    item.description = [
-      row.resolved ? "Resolved" : row.outdated ? "Outdated" : "",
-      row.source,
-      author(row) === row.source.toLowerCase() ? "" : author(row),
-      row.path ? basename(row.path) + (row.line ? ":" + row.line : "") : "",
-      row.messages.length > 1 ? "×" + row.messages.length : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    item.tooltip = contents(row).slice(0, 2500);
-    item.iconPath = new v.ThemeIcon(
-      row.resolved
-        ? "pass"
-        : row.outdated
-          ? "history"
-          : row.path
-            ? "comment-discussion"
-            : "comment",
-    );
-    item.contextValue =
-      row.path &&
-      this.target?.diff.changes.some((file) => file.path === row.path)
-        ? "anchored"
-        : "general";
-    item.command = {
-      command:
-        item.contextValue === "anchored" && row.line && !row.outdated
-          ? "branchlight.locate"
-          : "branchlight.read",
-      title: "Read Discussion",
-      arguments: [row],
-    };
-    return item;
-  }
-  private async read(row: Discussion) {
-    const uri = v.Uri.from({
-      scheme: "branchlight-discussion",
-      path: "/" + row.source + " · " + author(row) + ".md",
-      query: encodeURIComponent(row.messages[0].url) + "-" + this.generation,
-    });
-    this.documents.set(uri.toString(), contents(row));
-    await v.window.showTextDocument(uri, { preview: true });
-  }
-  private async connect() {
-    const key = await v.window.showInputBox({
-      title: "Linear · Personal API key",
-      prompt: "Use a read-only key. Submit an empty value to disconnect.",
-      password: true,
-      ignoreFocusOut: true,
-    });
-    if (key === undefined) return;
-    if (key.trim()) await this.ctx.secrets.store("linear", key.trim());
-    else await this.ctx.secrets.delete("linear");
-    await this.load(this.target);
   }
   async load(target?: Target) {
     const generation = ++this.generation;
+    this.close();
     this.target = target;
-    if (!target || this.panel) this.close();
     this.rows = [];
-    this.events.fire();
-    this.view.description = undefined;
-    this.view.message = target?.pr
-      ? "Loading discussions…"
-      : "No pull request detected.";
+    this.counts(new Map());
     if (!target?.pr) return;
     try {
-      const client = new DiscussionClient(target.diff.root);
-      const { rows, keys } = await client.github(target.pr);
-      if (generation !== this.generation) return;
-      const token =
-        (await this.ctx.secrets.get("linear")) || process.env.LINEAR_API_KEY;
-      const status: string[] = [];
-      if (keys.length && !token)
-        status.push("Connect Linear for " + keys.join(", "));
-      if (token) {
-        const results = await Promise.allSettled(
-          keys.map((key) => client.linear(key, token)),
-        );
-        results.forEach((result, i) => {
-          if (result.status === "fulfilled") rows.push(...result.value);
-          else status.push("Unavailable · " + keys[i]);
-        });
-      }
-      if (generation !== this.generation) return;
-      this.rows = rows.sort(
-        (a, b) =>
-          Number(!!a.resolved) - Number(!!b.resolved) ||
-          b.messages[b.messages.length - 1].createdAt.localeCompare(
-            a.messages[a.messages.length - 1].createdAt,
-          ),
+      const { rows } = await new DiscussionClient(target.diff.root).github(
+        target.pr,
       );
-      this.view.description = String(rows.length);
-      this.view.message =
-        status.join(" · ") || (rows.length ? undefined : "No discussions.");
-      this.events.fire();
-      const path = this.activePath;
-      if (
-        path &&
-        this.rows.some((row) => row.path === path && row.line && !row.outdated)
-      )
-        await this.showDiff(path);
+      if (generation !== this.generation) return;
+      this.rows = rows;
+      this.counts(commentCounts(rows));
+      if (this.activePath) await this.showDiff(this.activePath);
     } catch {
       if (generation === this.generation)
-        this.view.message =
-          "Could not load discussions. Check GitHub CLI access and refresh.";
+        void v.window.showWarningMessage(
+          "Branchlight could not load PR comments. Check GitHub CLI access and refresh.",
+        );
     }
   }
-
+  private async act(message: { id: string; action: string; body?: string }) {
+    const { id, action, body } = message;
+    const target = this.target;
+    const row = this.rows.find(
+      (row) => row.id === id && row.path === this.activePath,
+    );
+    if (
+      !row ||
+      !target?.pr ||
+      !id ||
+      this.busy.has(id) ||
+      !["reply", "resolve", "reopen"].includes(action)
+    )
+      return;
+    this.busy.add(id);
+    try {
+      await new DiscussionClient(target.diff.root).act(
+        row,
+        action as ThreadAction,
+        body,
+      );
+      if (!this.rows.includes(row)) return;
+      this.counts(commentCounts(this.rows));
+      const html = card({ row, line: 0, selected: false });
+      await this.panel?.webview.postMessage({ id, html });
+    } catch {
+      if (this.rows.includes(row))
+        await this.panel?.webview.postMessage({
+          id,
+          error: "Could not confirm the update. Check GitHub before retrying.",
+        });
+    } finally {
+      this.busy.delete(id);
+    }
+  }
   close() {
     this.request++;
     this.panel?.dispose();
@@ -220,7 +121,7 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
     const rows = this.rows.filter(
       (row) => row.path === path && row.line && !row.outdated,
     );
-    const cards = [];
+    const cards: Card[] = [];
     for (const left of [false, true]) {
       const side = rows.filter((row) => !!row.left === left);
       const first = side[0];
@@ -241,15 +142,15 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
       }
     }
     if (id !== this.request) return true;
-    if (focus && !cards.some((card) => card.selected)) {
-      await this.read(focus);
-      return true;
-    }
     const html = reviewPage({
       before,
       after,
       path,
       cards,
+      general: this.rows.filter((row) => !row.path),
+      unmapped: this.rows.filter(
+        (row) => row.path === path && !cards.some((c) => c.row === row),
+      ),
       base: diff.base,
       mode: diff.mode === "Branch" ? "HEAD" : "Working Tree",
       reviewed,
@@ -278,6 +179,7 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
       panel.onDidChangeViewState(() => this.onFocus());
       panel.webview.onDidReceiveMessage(async (message) => {
         if (!this.activePath || this.panel !== panel) return;
+        if (message?.action) return this.act(message);
         if (message === "native")
           await this.showDiff(this.activePath, undefined, true);
         if (message === "review")

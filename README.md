@@ -30,13 +30,13 @@ In the native diff, Working Tree and Local Changes open the working file on the 
 
 If available, the GitHub CLI looks up the current branch's PR number and target. Disable this with `branchlight.autoDetectPullRequest`. Without a PR the default is origin's default branch, main or master. Fetch the latest remote refs yourself if needed. No checkout, writes to the repository, tracking service or GitHub review submission. Binary files and submodules are listed without text diffs.
 
-## Discussions
+## PR comments
 
-When GitHub CLI finds a PR, Discussions shows GitHub conversation comments, review summaries, decisions and inline threads. Claude and Linear integration posts on GitHub are labeled by author. Refresh from the discussion toolbar. Click a line discussion to jump to the diff. Use the comment icon to read the entire thread or follow the external link to reply at the source.
+The Changes tree shows the number of GitHub comments on each file, including replies. The review toolbar opens general PR comments and reviews. Claude and Linear posts on GitHub appear alongside other authors. No separate connection is needed.
 
-All text files open in the unified review diff with the same toolbar. Each conversation appears directly under its corresponding added, removed or unchanged line. Select **Cursor diff** for the editable native comparison. Next thread is disabled when there are no anchored discussions. Resolved threads start collapsed. When local edits shift lines, Branchlight verifies the location against the original text. Outdated, ambiguous and general comments stay in Discussions. Local Claude chats are private and are never scanned.
+Line threads appear below the corresponding diff line. Resolved threads start collapsed. Other file threads includes outdated comments and threads without a reliable line match. Select **Cursor diff** to edit. Refresh the comparison to fetch new comments.
 
-For issue-only comments, use **Branchlight: Connect or Disconnect Linear** to store a read-only personal Linear API key in Cursor secret storage. Submit a blank value to remove it. An inherited LINEAR_API_KEY is also supported. Branchlight looks up at most twelve issue identifiers in the PR title, description, branch and Linear integration comments through Linear’s GraphQL API. Discussion access is read-only.
+**Reply** opens a draft. **Post reply on GitHub**, **Resolve on GitHub** and **Reopen on GitHub** update the shared PR using the current GitHub CLI account. Availability depends on GitHub permissions. Resolving a thread keeps the history. Marking a file reviewed stays local.
 
 ## Build
 

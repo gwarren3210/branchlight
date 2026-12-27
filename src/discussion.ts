@@ -19,21 +19,19 @@ type RemoteThread = {
   path: string;
   line: number | null;
   diffSide: string;
+  viewerCanReply: boolean;
+  viewerCanResolve: boolean;
+  viewerCanUnresolve: boolean;
   isResolved: boolean;
   isOutdated: boolean;
   comments: Page<Message>;
 };
-type IssueComment = {
-  id: string;
-  parentId?: string;
-  body: string;
-  url: string;
-  createdAt: string;
-  resolvedAt?: string;
-  user?: { displayName: string };
-};
 export type Discussion = {
   source: string;
+  id?: string;
+  canReply?: boolean;
+  canResolve?: boolean;
+  canReopen?: boolean;
   messages: Message[];
   resolved?: boolean;
   outdated?: boolean;
@@ -49,7 +47,7 @@ const githubFields = {
   comments: fields,
   reviews: fields + " state",
   reviewThreads:
-    "id path line diffSide isResolved isOutdated comments(first:50){" +
+    "id path line diffSide viewerCanReply viewerCanResolve viewerCanUnresolve isResolved isOutdated comments(first:50){" +
     page +
     " nodes{" +
     fields +
@@ -61,31 +59,13 @@ export function source(author?: Author | null) {
   if (login === "linear-code" || login === "linear") return "Linear";
   return "GitHub";
 }
-export function issueKeys(text: string) {
-  return [...new Set(text.match(/\b[A-Z][A-Z0-9]{0,12}-\d+\b/g) ?? [])].slice(
-    0,
-    12,
-  );
-}
-export function groupIssue(key: string, rows: IssueComment[]): Discussion[] {
-  const groups = new Map<string, IssueComment[]>();
-  for (const row of rows) {
-    const id = row.parentId ?? row.id;
-    const items = groups.get(id) ?? [];
-    items.push(row);
-    groups.set(id, items);
-  }
-  return [...groups.values()].map((items) => {
-    items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return {
-      source: "Linear · " + key,
-      resolved: !!items[0].resolvedAt,
-      messages: items.map((item) => ({
-        ...item,
-        author: { login: item.user?.displayName ?? "Linear" },
-      })),
-    };
-  });
+export type ThreadAction = "reply" | "resolve" | "reopen";
+export function commentCounts(rows: Discussion[]) {
+  const counts = new Map<string, number>();
+  for (const row of rows)
+    if (row.path)
+      counts.set(row.path, (counts.get(row.path) ?? 0) + row.messages.length);
+  return counts;
 }
 export class DiscussionClient {
   constructor(private readonly root: string) {}
@@ -101,9 +81,6 @@ export class DiscussionClient {
   async github(number: number) {
     const info: {
       id: string;
-      title: string;
-      body: string;
-      headRefName: string;
       headRefOid: string;
       baseRefOid: string;
       number: number;
@@ -112,7 +89,7 @@ export class DiscussionClient {
       "view",
       String(number),
       "--json",
-      "id,title,body,headRefName,headRefOid,baseRefOid,number",
+      "id,headRefOid,baseRefOid,number",
     );
     const fetchPages = async <T>(
       key: keyof typeof githubFields,
@@ -189,6 +166,10 @@ export class DiscussionClient {
       if (!messages.length) continue;
       rows.push({
         source: source(messages[0].author),
+        id: thread.id,
+        canReply: thread.viewerCanReply,
+        canResolve: thread.viewerCanResolve,
+        canReopen: thread.viewerCanUnresolve,
         messages,
         path: thread.path,
         line: thread.line ?? undefined,
@@ -199,48 +180,57 @@ export class DiscussionClient {
         outdated: thread.isOutdated,
       });
     }
-    const keys = issueKeys(
-      [
-        info.headRefName,
-        info.title,
-        info.body,
-        ...comments
-          .filter((c) => source(c.author) === "Linear")
-          .map((c) => c.body),
-      ].join(" "),
-    );
-    return { rows, keys };
+    return { rows };
   }
-  async linear(key: string, token: string) {
-    const rows: IssueComment[] = [];
-    let cursor: string | undefined;
-    do {
-      const response = await fetch("https://api.linear.app/graphql", {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(15000),
-        headers: { "Content-Type": "application/json", Authorization: token },
-        body: JSON.stringify({
-          query:
-            "query($key:String!,$cursor:String){issue(id:$key){comments(first:100,after:$cursor){" +
-            page +
-            " nodes{id parentId body url createdAt resolvedAt user{displayName}}}}}",
-          variables: { key, cursor },
-        }),
-      });
-      if (!response.ok) throw new Error("Linear request failed");
-      const result = (await response.json()) as {
-        errors?: unknown;
-        data: { issue: { comments: Page<IssueComment> } };
-      };
-      if (result.errors) throw new Error("Linear issue unavailable");
-      const batch = result.data.issue.comments;
-      rows.push(...batch.nodes);
-      cursor = batch.pageInfo.hasNextPage
-        ? batch.pageInfo.endCursor
-        : undefined;
-    } while (cursor);
-    return groupIssue(key, rows);
+  private async mutate(query: string, variables: Record<string, string>) {
+    const pending = run("gh", ["api", "graphql", "--input", "-"], {
+      cwd: this.root,
+      env: gitEnvironment(),
+      timeout: 30000,
+    });
+    pending.child.stdin
+      ?.on("error", () => {})
+      .end(JSON.stringify({ query, variables }));
+    const result = JSON.parse((await pending).stdout);
+    if (result.errors || !result.data?.result)
+      throw new Error("GitHub action failed");
+    return result.data.result;
+  }
+  async act(row: Discussion, action: ThreadAction, body?: string) {
+    const id = row.id;
+    if (!id) throw new Error("Missing thread");
+    if (action === "reply") {
+      if (!body?.trim() || !row.canReply) throw new Error("Cannot reply");
+      const result = await this.mutate(
+        "mutation($id:ID!,$body:String!){result:addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{" +
+          fields +
+          "}}}",
+        { id, body },
+      );
+      if (!result.comment?.url) throw new Error("Reply not confirmed");
+      row.messages.push(result.comment);
+      return;
+    }
+    const resolve = action === "resolve";
+    if (
+      resolve
+        ? !row.canResolve || row.resolved
+        : action !== "reopen" || !row.canReopen || !row.resolved
+    )
+      throw new Error("Action unavailable");
+    const mutation = resolve ? "resolveReviewThread" : "unresolveReviewThread";
+    const { thread } = await this.mutate(
+      "mutation($id:ID!){result:" +
+        mutation +
+        "(input:{threadId:$id}){thread{id isResolved viewerCanResolve viewerCanUnresolve viewerCanReply}}}",
+      { id },
+    );
+    if (thread?.id !== id || thread.isResolved !== resolve)
+      throw new Error("Update not confirmed");
+    row.resolved = thread.isResolved;
+    row.canReply = thread.viewerCanReply;
+    row.canResolve = thread.viewerCanResolve;
+    row.canReopen = thread.viewerCanUnresolve;
   }
 }
 
