@@ -1,0 +1,288 @@
+{
+  "name": "branchlight",
+  "displayName": "Branchlight",
+  "publisher": "ka1ku",
+  "description": "Review committed branch changes in the Explorer. Navigate diffs, track reviewed files and switch between changed files and the full tree.",
+  "version": "0.1.1",
+  "private": true,
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ka1ku/branchlight.git"
+  },
+  "engines": {
+    "vscode": "^1.99.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.test.cjs",
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository",
+    "format": "prettier --write src/*.ts test/*.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.99.0",
+    "@vscode/vsce": "^3.6.2",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "branchlight.toggle",
+        "title": "Toggle Review Mode",
+        "category": "Branchlight",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "branchlight.files",
+        "title": "Toggle Changed Files Only",
+        "category": "Branchlight",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "branchlight.open",
+        "title": "Open Branch Diff",
+        "category": "Branchlight",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "branchlight.previous",
+        "title": "Previous File",
+        "category": "Branchlight",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "branchlight.next",
+        "title": "Next File",
+        "category": "Branchlight",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "branchlight.review",
+        "title": "Toggle Reviewed and Advance",
+        "category": "Branchlight",
+        "icon": "$(check)"
+      },
+      {
+        "command": "branchlight.source",
+        "title": "Open Working File",
+        "category": "Branchlight",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "branchlight.base",
+        "title": "Choose Comparison Base",
+        "category": "Branchlight",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "branchlight.refresh",
+        "title": "Refresh Comparison",
+        "category": "Branchlight",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "branchlight.pick",
+        "title": "Go to Changed File",
+        "category": "Branchlight",
+        "icon": "$(search)"
+      },
+      {
+        "command": "branchlight.hide",
+        "title": "Toggle Hide Reviewed",
+        "category": "Branchlight",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "branchlight.generated",
+        "title": "Toggle Hide Generated Files",
+        "category": "Branchlight",
+        "icon": "$(filter)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "branchlight.toggle",
+        "key": "ctrl+alt+r",
+        "when": "!terminalFocus"
+      },
+      {
+        "command": "branchlight.files",
+        "key": "ctrl+alt+f",
+        "when": "branchlight.active && !terminalFocus && (!inputFocus || editorTextFocus)"
+      },
+      {
+        "command": "branchlight.open",
+        "key": "ctrl+alt+d",
+        "when": "branchlight.active && !terminalFocus && (!inputFocus || editorTextFocus)"
+      },
+      {
+        "command": "branchlight.previous",
+        "key": "ctrl+alt+up",
+        "when": "branchlight.active && !terminalFocus && (!inputFocus || editorTextFocus)"
+      },
+      {
+        "command": "branchlight.next",
+        "key": "ctrl+alt+down",
+        "when": "branchlight.active && !terminalFocus && (!inputFocus || editorTextFocus)"
+      },
+      {
+        "command": "branchlight.review",
+        "key": "ctrl+alt+enter",
+        "when": "branchlight.active && !terminalFocus && (!inputFocus || editorTextFocus)"
+      },
+      {
+        "command": "branchlight.source",
+        "key": "ctrl+alt+o",
+        "when": "branchlight.active && !terminalFocus && (!inputFocus || editorTextFocus)"
+      },
+      {
+        "command": "branchlight.pick",
+        "key": "ctrl+alt+p",
+        "when": "branchlight.active && !terminalFocus && (!inputFocus || editorTextFocus)"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "branchlight.changed",
+          "name": "Branchlight · Changes",
+          "when": "branchlight.changedOnly",
+          "type": "tree",
+          "icon": "$(git-pull-request)"
+        }
+      ]
+    },
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "branchlight.open",
+          "when": "branchlight.active && resourceScheme == file && !explorerResourceIsFolder",
+          "group": "1_branchlight@0"
+        },
+        {
+          "command": "branchlight.review",
+          "when": "branchlight.active && resourceScheme == file && !explorerResourceIsFolder",
+          "group": "1_branchlight@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "branchlight.previous",
+          "when": "branchlight.active && resourceScheme == branchlight",
+          "group": "navigation@0"
+        },
+        {
+          "command": "branchlight.next",
+          "when": "branchlight.active && resourceScheme == branchlight",
+          "group": "navigation@1"
+        },
+        {
+          "command": "branchlight.review",
+          "when": "branchlight.active && resourceScheme == branchlight",
+          "group": "navigation@2"
+        },
+        {
+          "command": "branchlight.source",
+          "when": "branchlight.active && resourceScheme == branchlight",
+          "group": "navigation@3"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "branchlight.files",
+          "when": "view == branchlight.changed",
+          "group": "navigation@0"
+        },
+        {
+          "command": "branchlight.pick",
+          "when": "view == branchlight.changed",
+          "group": "navigation@1"
+        },
+        {
+          "command": "branchlight.hide",
+          "when": "view == branchlight.changed",
+          "group": "branchlight@2"
+        },
+        {
+          "command": "branchlight.generated",
+          "when": "view == branchlight.changed",
+          "group": "branchlight@3"
+        },
+        {
+          "command": "branchlight.refresh",
+          "when": "view == branchlight.changed",
+          "group": "branchlight@4"
+        },
+        {
+          "command": "branchlight.base",
+          "when": "view == branchlight.changed",
+          "group": "branchlight@5"
+        },
+        {
+          "command": "branchlight.toggle",
+          "when": "view == branchlight.changed",
+          "group": "branchlight@6"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "branchlight.open",
+          "when": "view == branchlight.changed && viewItem == change",
+          "group": "inline@0"
+        },
+        {
+          "command": "branchlight.review",
+          "when": "view == branchlight.changed && viewItem == change",
+          "group": "inline@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Branchlight",
+      "properties": {
+        "branchlight.autoDetectPullRequest": {
+          "type": "boolean",
+          "default": true,
+          "description": "When starting a review, ask GitHub CLI for the current pull request and base. Uses local Git if unavailable."
+        },
+        "branchlight.generatedPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/node_modules/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/generated/**",
+            "**/*.lock",
+            "**/package-lock.json",
+            "**/pnpm-lock.yaml",
+            "**/*_snapshot.json",
+            "**/*.snap",
+            "**/*.min.js"
+          ],
+          "description": "Glob patterns for the optional generated-file filter."
+        }
+      }
+    }
+  }
+}
