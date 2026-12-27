@@ -3,7 +3,7 @@
   "displayName": "Branchlight",
   "publisher": "ka1ku",
   "description": "Review branch commits and local changes in Cursor and VS Code.",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "private": true,
   "license": "UNLICENSED",
   "repository": {
@@ -146,6 +146,14 @@
         "icon": "$(filter)"
       },
       {
+        "command": "branchlight.unresolved",
+        "title": "Toggle Files with Unresolved Threads Only",
+        "category": "Branchlight",
+        "icon": "$(comment-discussion)",
+        "toggled": "branchlight.unresolvedOnly",
+        "enablement": "branchlight.hasPR"
+      },
+      {
         "command": "branchlight.comparison",
         "title": "Choose Comparison Mode",
         "category": "Branchlight",
@@ -245,6 +253,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "branchlight.unresolved",
+          "when": "view == branchlight.changed && branchlight.hasPR",
+          "group": "navigation@-250"
+        },
         {
           "command": "branchlight.comparison",
           "when": "view == branchlight.changed",

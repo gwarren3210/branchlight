@@ -27,7 +27,10 @@ export function activate(ctx: v.ExtensionContext) {
   const explorer = use(new Explorer());
   const inbox = use(
     new Inbox(
-      (counts) => explorer.setComments(counts),
+      (counts) => {
+        explorer.setComments(counts);
+        if (unresolvedOnly) render();
+      },
       async (path, focus) => {
         const file = session?.diff.changes.find(
           (change) => change.path === path,
@@ -61,6 +64,7 @@ export function activate(ctx: v.ExtensionContext) {
   let session: Session | undefined;
   let loading = false;
 
+  let unresolvedOnly = false;
   let hide = false;
   let generated = false;
   let manual: string | undefined;
@@ -88,6 +92,11 @@ export function activate(ctx: v.ExtensionContext) {
       return source(current(arg));
     },
     pick: () => pick(),
+    unresolved: () => {
+      if (!session?.pr) return;
+      unresolvedOnly = !unresolvedOnly;
+      render();
+    },
     hide: () => {
       hide = !hide;
       render();
@@ -169,7 +178,14 @@ export function activate(ctx: v.ExtensionContext) {
   use(v.window.onDidChangeActiveTextEditor(updateReviewAction));
   function render() {
     updateReviewAction();
-    void cmd("setContext", "branchlight.all", !!session?.files);
+    if (!session?.pr) unresolvedOnly = false;
+    void cmd("setContext", "branchlight.hasPR", !!session?.pr);
+    void cmd("setContext", "branchlight.unresolvedOnly", unresolvedOnly);
+    void cmd(
+      "setContext",
+      "branchlight.all",
+      !!session?.files && !unresolvedOnly,
+    );
     void cmd("setContext", "branchlight.active", !!session);
     void cmd("setContext", "branchlight.loading", loading);
     if (!session) {
@@ -196,7 +212,11 @@ export function activate(ctx: v.ExtensionContext) {
             } as v.TextDocument) > 0,
         ),
     );
-    shown = eligible.filter((f) => !hide || !review.reviewed.has(f.path));
+    shown = eligible.filter(
+      (f) =>
+        (!hide || !review.reviewed.has(f.path)) &&
+        (!unresolvedOnly || explorer.hasUnresolved(f.path)),
+    );
     const done = eligible.filter((f) => review.reviewed.has(f.path)).length;
     const total = eligible.length;
     mode.text =
@@ -213,9 +233,13 @@ export function activate(ctx: v.ExtensionContext) {
       " · " +
       done +
       " reviewed · Click to end review";
-    const all = !!session.files;
-    tree.title = all ? "All Files" : "Changes";
-    layout.text = all ? "$(files) All files" : "$(list-tree) Changed only";
+    const all = !!session.files && !unresolvedOnly;
+    tree.title = unresolvedOnly ? "Unresolved" : all ? "All Files" : "Changes";
+    layout.text = unresolvedOnly
+      ? "$(comment-discussion) Unresolved"
+      : all
+        ? "$(files) All files"
+        : "$(list-tree) Changed only";
     layout.tooltip =
       (all ? "Show Changed Files Only" : "Show All Files") + " · Ctrl+Alt+F";
     layout.show();
@@ -227,19 +251,23 @@ export function activate(ctx: v.ExtensionContext) {
       (total && done === total ? " ✓ Complete" : " reviewed");
     tree.message = [
       diff.mode + " · " + diff.branch + " → " + diff.base,
-      !all && !shown.length
-        ? total
-          ? "All files reviewed."
-          : generated
-            ? "No files match your filters."
-            : "No changes."
-        : "",
+      !all && !shown.length ? emptyMessage(total) : "",
       hide ? "Reviewed hidden" : "",
       generated ? "Generated hidden" : "",
     ]
       .filter(Boolean)
       .join(" · ");
-    explorer.reset(diff.root, review, shown, session.files);
+    explorer.reset(diff.root, review, shown, all ? session.files : undefined);
+  }
+  function emptyMessage(total: number) {
+    if (!unresolvedOnly) {
+      if (total) return "All files reviewed.";
+      return generated ? "No files match your filters." : "No changes.";
+    }
+    if (inbox.commentState === "loading") return "Loading threads…";
+    if (inbox.commentState === "failed")
+      return "Could not load threads. Refresh to retry.";
+    return "No matching files with unresolved threads.";
   }
   async function repository() {
     if (session) return session.repo;
@@ -390,10 +418,12 @@ export function activate(ctx: v.ExtensionContext) {
   async function switchView() {
     const active = session;
     if (!active || loading) return;
-    const files = active.files
-      ? undefined
-      : await active.repo.files(active.diff.head);
+    const files =
+      active.files && !unresolvedOnly
+        ? undefined
+        : await active.repo.files(active.diff.head);
     if (active !== session) return;
+    unresolvedOnly = false;
     active.files = files;
     render();
     if (!tree.visible) await cmd("branchlight.changed.focus");

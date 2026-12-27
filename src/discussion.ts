@@ -69,7 +69,6 @@ export function source(author?: Author | null) {
 }
 export type ThreadAction = "reply" | "resolve" | "reopen";
 export type FileDiscussion = {
-  comments: number;
   open: number;
   resolved: number;
 };
@@ -77,8 +76,7 @@ export function commentCounts(rows: Discussion[]) {
   const counts = new Map<string, FileDiscussion>();
   for (const row of rows) {
     if (!row.path || !row.messages.length) continue;
-    const stats = counts.get(row.path) ?? { comments: 0, open: 0, resolved: 0 };
-    stats.comments += row.messages.length;
+    const stats = counts.get(row.path) ?? { open: 0, resolved: 0 };
     if (row.resolved) stats.resolved++;
     else stats.open++;
     counts.set(row.path, stats);

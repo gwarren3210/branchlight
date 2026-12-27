@@ -27,6 +27,7 @@ export class Inbox implements v.Disposable {
   private generation = 0;
   private request = 0;
   private path?: string;
+  commentState: "loading" | "ready" | "failed" = "ready";
   get activePath() {
     return this.panel?.active ? this.path : undefined;
   }
@@ -53,6 +54,7 @@ export class Inbox implements v.Disposable {
     this.rows = [];
     this.pull = undefined;
     this.patches.clear();
+    this.commentState = target?.pr ? "loading" : "ready";
     this.counts(new Map());
     if (!target?.pr) return;
     try {
@@ -63,13 +65,16 @@ export class Inbox implements v.Disposable {
       this.rows = rows;
       this.pull = info;
       this.patches = patches;
+      this.commentState = "ready";
       this.counts(commentCounts(rows));
       if (this.activePath) await this.showDiff(this.activePath);
     } catch {
-      if (generation === this.generation)
-        void v.window.showWarningMessage(
-          "Branchlight could not load PR comments. Check GitHub CLI access and refresh.",
-        );
+      if (generation !== this.generation) return;
+      this.commentState = "failed";
+      this.counts(new Map());
+      void v.window.showWarningMessage(
+        "Branchlight could not load PR comments. Check GitHub CLI access and refresh.",
+      );
     }
   }
   private async create({

@@ -38,6 +38,9 @@ export class Explorer
   readonly onDidChangeFileDecorations = this.badgeEvent.event;
   private folder = "";
   private comments = new Map<string, FileDiscussion>();
+  hasUnresolved(path: string) {
+    return !!this.comments.get(path)?.open;
+  }
   setComments(counts: Map<string, FileDiscussion>) {
     this.comments = counts;
     this.treeEvent.fire();
@@ -196,17 +199,15 @@ export class Explorer
         counts(f);
       const stats = this.comments.get(f.path);
       if (stats) {
-        const { comments, open, resolved } = stats;
+        const { open, resolved } = stats;
         const status = [
           open && open + " open",
           resolved && resolved + " resolved",
         ]
           .filter(Boolean)
           .join(" · ");
-        const total = comments + (comments === 1 ? " comment" : " comments");
-        item.description += "  ·  " + status + " · " + total;
-        item.tooltip +=
-          "\nGitHub threads · " + status + " · " + total + " including replies";
+        item.description += "  ·  " + status;
+        item.tooltip += "\nGitHub threads · " + status;
       }
       if (reviewed)
         item.iconPath = new v.ThemeIcon(

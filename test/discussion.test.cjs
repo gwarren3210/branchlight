@@ -16,7 +16,7 @@ test("GitHub review author labels", () => {
   assert.equal(source({ login: "claude-fan" }), "GitHub");
   assert.equal(source(null), "GitHub");
 });
-test("counts replies by file and excludes general comments", () => {
+test("counts threads once per file regardless of replies and excludes general comments", () => {
   const path = randomUUID();
   assert.deepEqual(
     commentCounts([
@@ -24,7 +24,7 @@ test("counts replies by file and excludes general comments", () => {
       { path, resolved: true, messages: [{}] },
       { messages: [{}] },
     ]).get(path),
-    { comments: 3, open: 1, resolved: 1 },
+    { open: 1, resolved: 1 },
   );
 });
 test("GitHub actions require permission and confirmed server responses", async (t) => {
@@ -61,7 +61,6 @@ test("GitHub actions require permission and confirmed server responses", async (
   await client.act(row, "resolve");
   assert.equal(row.resolved, true);
   assert.deepEqual(commentCounts([row]).get(row.path), {
-    comments: 1,
     open: 0,
     resolved: 1,
   });
@@ -69,7 +68,6 @@ test("GitHub actions require permission and confirmed server responses", async (
   await client.act(row, "reopen");
   assert.equal(row.resolved, false);
   assert.deepEqual(commentCounts([row]).get(row.path), {
-    comments: 1,
     open: 1,
     resolved: 0,
   });
