@@ -10,9 +10,11 @@ In this animated sample PR, **All Files** reveals an unchanged currency formatte
 
 ## Install in Cursor or VS Code
 
-1. [Download the latest Branchlight VSIX](https://github.com/ka1ku/branchlight/releases/latest/download/branchlight.vsix) while signed in to GitHub with access to this repository.
-2. In Cursor or VS Code, press **Cmd+Shift+P** on Mac or **Ctrl+Shift+P** on Windows and Linux. Run **Extensions: Install from VSIX…** and select the downloaded file.
-3. Open a Git repository and click the **open book** in the Activity Bar. Reload the window if prompted.
+[Get Branchlight on Open VSX](https://open-vsx.org/extension/ka1ku/branchlight) or search for `ka1ku.branchlight` in Cursor’s Extensions view.
+
+To install manually, [download the Branchlight VSIX](https://open-vsx.org/api/ka1ku/branchlight/0.11.0/file/ka1ku.branchlight-0.11.0.vsix). In Cursor or VS Code, open the Command Palette and run **Extensions: Install from VSIX…**. Select the downloaded file and reload if prompted.
+
+Open a Git repository and click the **open book** in the Activity Bar.
 
 Git is required. For automatic PR detection and GitHub comments, install the [GitHub CLI](https://cli.github.com/) and run `gh auth login`. Local review works without it.
 
