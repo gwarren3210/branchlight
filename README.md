@@ -26,7 +26,7 @@ Use the comparison icon at the top of the sidebar to choose a mode.
 | Branch | Merge base to local HEAD, including unpushed commits |
 | Local Changes | HEAD to saved files, including non-ignored untracked files |
 
-Working Tree and Local Changes open the working file on the right. Editing clears that file’s checkmark immediately. Save to update the list and counts. External changes are checked every five seconds while focused. Branch uses read-only snapshots. Each mode keeps separate progress.
+In the native diff, Working Tree and Local Changes open the working file on the right. Editing clears that file’s checkmark immediately. Save to update the list and counts. External changes are checked every five seconds while focused. Branch uses read-only snapshots. Each mode keeps separate progress.
 
 If available, the GitHub CLI looks up the current branch's PR number and target. Disable this with `branchlight.autoDetectPullRequest`. Without a PR the default is origin's default branch, main or master. Fetch the latest remote refs yourself if needed. No checkout, writes to the repository, tracking service or GitHub review submission. Binary files and submodules are listed without text diffs.
 
@@ -34,7 +34,7 @@ If available, the GitHub CLI looks up the current branch's PR number and target.
 
 When GitHub CLI finds a PR, Discussions shows GitHub conversation comments, review summaries, decisions and inline threads. Claude and Linear integration posts on GitHub are labeled by author. Refresh from the discussion toolbar. Click a line discussion to jump to the diff. Use the comment icon to read the entire thread or follow the external link to reply at the source.
 
-Open threads expand on the corresponding side of the diff. Resolved threads start collapsed. When local edits shift lines, Branchlight verifies the location against the original text. Outdated, ambiguous and general comments stay in Discussions. Local Claude chats are private and are never scanned.
+Files with line comments open a unified review diff. Each conversation appears directly under its corresponding added, removed or unchanged line. Select **Cursor diff** for the editable native comparison. Files without anchored comments open the native diff directly. Resolved threads start collapsed. When local edits shift lines, Branchlight verifies the location against the original text. Outdated, ambiguous and general comments stay in Discussions. Local Claude chats are private and are never scanned.
 
 For issue-only comments, use **Branchlight: Connect or Disconnect Linear** to store a read-only personal Linear API key in Cursor secret storage. Submit a blank value to remove it. An inherited LINEAR_API_KEY is also supported. Branchlight looks up at most twelve issue identifiers in the PR title, description, branch and Linear integration comments through Linear’s GraphQL API. Discussion access is read-only.
 

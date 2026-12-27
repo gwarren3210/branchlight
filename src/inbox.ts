@@ -1,5 +1,6 @@
 import * as v from "vscode";
-import { basename } from "node:path";
+import { reviewPage } from "./reviewPage";
+import { basename, join } from "node:path";
 import { anchorLine, DiscussionClient, type Discussion } from "./discussion";
 import { type Comparison, Repository } from "./git";
 
@@ -26,30 +27,32 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
   private readonly view = v.window.createTreeView("branchlight.discussion", {
     treeDataProvider: this,
   });
-  private readonly controller = v.comments.createCommentController(
-    "branchlight",
-    "Branchlight",
-  );
-  private threads: v.CommentThread[] = [];
+  private panel?: v.WebviewPanel;
   private generation = 0;
-  private inlineGeneration = 0;
-  private pending?: ReturnType<typeof setTimeout>;
-  private readonly refreshInline = () => {
-    clearTimeout(this.pending);
-    this.pending = setTimeout(() => void this.inline(), 180);
-  };
+  private request = 0;
+  private path?: string;
+  get activePath() {
+    return this.panel?.active ? this.path : undefined;
+  }
+  updateReviewed(reviewed: boolean) {
+    if (this.panel) void this.panel.webview.postMessage({ reviewed });
+  }
   private target?: Target;
   private readonly subscriptions: v.Disposable[] = [];
   private readonly documents = new Map<string, string>();
   constructor(
     private readonly ctx: v.ExtensionContext,
-    private readonly showDiff: (path: string) => Promise<void>,
+    private readonly showDiff: (
+      path: string,
+      focus?: Discussion,
+      native?: boolean,
+    ) => Promise<void>,
+    private readonly onFocus: () => void,
   ) {
     const command = v.commands.registerCommand;
     this.subscriptions.push(
       this.view,
       this.events,
-      this.controller,
       v.workspace.registerTextDocumentContentProvider(
         "branchlight-discussion",
         {
@@ -67,24 +70,14 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
         const uri = v.Uri.parse(row.messages[0].url);
         if (uri.scheme === "https") return v.env.openExternal(uri);
       }),
-      command("branchlight.locate", async (row: Discussion) => {
-        await this.showDiff(row.path!);
-        if (!(await this.inline(row))) await this.read(row);
-      }),
-      v.window.onDidChangeActiveTextEditor(this.refreshInline),
-      v.window.tabGroups.onDidChangeTabs(this.refreshInline),
-      v.workspace.onDidChangeTextDocument((e) => {
-        if (
-          e.contentChanges.length &&
-          e.document === v.window.activeTextEditor?.document
-        )
-          this.refreshInline();
-      }),
+      command("branchlight.locate", (row: Discussion) =>
+        this.showDiff(row.path!, row),
+      ),
     );
   }
   dispose() {
     this.generation++;
-    this.clearThreads();
+    this.close();
     for (const sub of this.subscriptions) sub.dispose();
   }
   getChildren() {
@@ -150,7 +143,7 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
   async load(target?: Target) {
     const generation = ++this.generation;
     this.target = target;
-    this.clearThreads();
+    if (!target || this.panel) this.close();
     this.rows = [];
     this.events.fire();
     this.view.description = undefined;
@@ -188,105 +181,120 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
       this.view.message =
         status.join(" · ") || (rows.length ? undefined : "No discussions.");
       this.events.fire();
-      await this.inline();
+      const tab = v.window.tabGroups.activeTabGroup.activeTab?.input;
+      if (
+        tab instanceof v.TabInputTextDiff &&
+        tab.original.scheme === "branchlight"
+      ) {
+        const side = JSON.parse(tab.original.query);
+        if (
+          side.root === target.diff.root &&
+          this.rows.some((r) => r.path === side.file && r.line && !r.outdated)
+        )
+          await this.showDiff(side.file);
+      }
     } catch {
       if (generation === this.generation)
         this.view.message =
           "Could not load discussions. Check GitHub CLI access and refresh.";
     }
   }
-  private clearThreads() {
-    clearTimeout(this.pending);
-    this.inlineGeneration++;
-    for (const thread of this.threads) thread.dispose();
-    this.threads = [];
+
+  close() {
+    this.request++;
+    this.panel?.dispose();
+    this.panel = undefined;
+    this.path = undefined;
   }
-  private async inline(expand?: Discussion) {
-    this.clearThreads();
-    const generation = this.inlineGeneration;
+  async show(path: string, reviewed: boolean, focus?: Discussion) {
+    const id = ++this.request;
     const diff = this.target?.diff;
-    const tab = v.window.tabGroups.activeTabGroup.activeTab?.input;
-    if (
-      !diff ||
-      !this.rows.length ||
-      !(tab instanceof v.TabInputTextDiff) ||
-      tab.original.scheme !== "branchlight"
-    )
-      return false;
-    const side = JSON.parse(tab.original.query);
-    if (side.root !== diff.root) return false;
-    const file = diff.changes.find((f) => f.path === side.file);
-    if (!file) return false;
-    const matches = this.rows.filter(
-      (row) => row.path === file.path && row.line && !row.outdated,
+    const file = diff?.changes.find((f) => f.path === path);
+    const rows = this.rows.filter(
+      (row) => row.path === path && row.line && !row.outdated,
     );
+    if (!file || !diff || !rows.length) return false;
     const repo = new Repository(diff.root);
-    let located = false;
+    const before = file.before ? await repo.blob(file.before) : "";
+    const after =
+      file.status === "D"
+        ? ""
+        : diff.mode === "Branch"
+          ? await repo.blob(file.after)
+          : (
+              await v.workspace.openTextDocument(
+                v.Uri.file(join(diff.root, path)),
+              )
+            ).getText();
+    const cards = [];
     for (const left of [false, true]) {
-      const rows = matches.filter((row) => !!row.left === left);
-      const first = rows[0];
+      const side = rows.filter((row) => !!row.left === left);
+      const first = side[0];
       if (!first?.head) continue;
-      const uri = left ? tab.original : tab.modified;
       try {
-        const revision = left
+        const commit = left
           ? await repo.mergeBase(first.base!, first.head)
           : first.head;
-        const oid = await repo.fileId(
-          revision,
-          left ? file.oldPath : file.path,
+        const original = await repo.blob(
+          await repo.fileId(commit, left ? file.oldPath : path),
         );
-        const doc = await v.workspace.openTextDocument(uri);
-        const original = await repo.blob(oid);
-        if (generation !== this.inlineGeneration) return false;
-        const current = doc.getText();
-        for (const row of rows) {
-          const line = anchorLine(original, current, row.line!);
-          if (!line || line > doc.lineCount) continue;
-          const range = doc.lineAt(line - 1).range;
-          const thread = this.controller.createCommentThread(
-            uri,
-            range,
-            row.messages.map((message) => {
-              const body = new v.MarkdownString(
-                message.body
-                  .replace(/<!--[\s\S]*?-->/g, "")
-                  .replace(/!\[/g, "["),
-              );
-              body.isTrusted = false;
-              body.appendMarkdown(
-                "\n\n[Open original](" +
-                  encodeURI(message.url).replace(/\)/g, "%29") +
-                  ")",
-              );
-              return {
-                body,
-                mode: v.CommentMode.Preview,
-                author: { name: message.author?.login ?? "Unknown" },
-                timestamp: new Date(message.createdAt),
-              };
-            }),
-          );
-          thread.canReply = false;
-          thread.label = row.source;
-          thread.state = row.resolved
-            ? v.CommentThreadState.Resolved
-            : v.CommentThreadState.Unresolved;
-          thread.collapsibleState =
-            row.resolved && row !== expand
-              ? v.CommentThreadCollapsibleState.Collapsed
-              : v.CommentThreadCollapsibleState.Expanded;
-          this.threads.push(thread);
-          if (row === expand) {
-            located = true;
-            v.window.visibleTextEditors
-              .find((editor) => editor.document === doc)
-              ?.revealRange(range, v.TextEditorRevealType.InCenter);
-          }
+        for (const row of side) {
+          const line = anchorLine(original, left ? before : after, row.line!);
+          if (line) cards.push({ row, line, selected: row === focus });
         }
       } catch (error) {
         console.warn("Branchlight could not verify comment locations", error);
       }
     }
-    return located;
+    if (id !== this.request) return true;
+    if (focus && !cards.some((card) => card.selected)) {
+      await this.read(focus);
+      return true;
+    }
+    if (!cards.length) return false;
+    const html = reviewPage({
+      before,
+      after,
+      path,
+      cards,
+      base: diff.base,
+      mode: diff.mode === "Branch" ? "HEAD" : "Working Tree",
+      reviewed,
+    });
+    if (!html) return false;
+    this.path = path;
+    if (!this.panel) {
+      const panel = v.window.createWebviewPanel(
+        "branchlight.review",
+        "Review",
+        v.ViewColumn.Active,
+        {
+          enableScripts: true,
+          localResourceRoots: [],
+          retainContextWhenHidden: true,
+        },
+      );
+      this.panel = panel;
+      panel.onDidDispose(() => {
+        if (this.panel === panel) {
+          this.panel = undefined;
+          this.path = undefined;
+          this.onFocus();
+        }
+      });
+      panel.onDidChangeViewState(() => this.onFocus());
+      panel.webview.onDidReceiveMessage(async (message) => {
+        if (!this.activePath || this.panel !== panel) return;
+        if (message === "native")
+          await this.showDiff(this.activePath, undefined, true);
+        if (message === "review")
+          await v.commands.executeCommand("branchlight.review");
+      });
+    }
+    this.panel.title = basename(path) + " · Review";
+    this.panel.webview.html = html;
+    this.panel.reveal();
+    this.onFocus();
+    return true;
   }
 }

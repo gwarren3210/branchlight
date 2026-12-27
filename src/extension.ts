@@ -1,3 +1,4 @@
+import type { Discussion } from "./discussion";
 import { Inbox } from "./inbox";
 import * as v from "vscode";
 import { basename, join, relative } from "node:path";
@@ -24,10 +25,16 @@ export function activate(ctx: v.ExtensionContext) {
     return value;
   };
   const inbox = use(
-    new Inbox(ctx, async (path) => {
-      const file = session?.diff.changes.find((change) => change.path === path);
-      if (file) await open(file);
-    }),
+    new Inbox(
+      ctx,
+      async (path, focus, native) => {
+        const file = session?.diff.changes.find(
+          (change) => change.path === path,
+        );
+        if (file) await open(file, focus, native);
+      },
+      updateReviewAction,
+    ),
   );
   const explorer = use(new Explorer());
   const tree = use(
@@ -147,11 +154,12 @@ export function activate(ctx: v.ExtensionContext) {
     void cmd(
       "setContext",
       "branchlight.inDiff",
-      tab instanceof v.TabInputTextDiff && tab.original.scheme === scheme,
+      !!inbox.activePath ||
+        (tab instanceof v.TabInputTextDiff && tab.original.scheme === scheme),
     );
-    const file = current(v.window.activeTextEditor?.document.uri);
+    const file = current();
     const state =
-      file && v.window.activeTextEditor
+      file && (inbox.activePath || v.window.activeTextEditor)
         ? session?.review.reviewed.has(file.path)
           ? "reviewed"
           : "pending"
@@ -270,8 +278,9 @@ export function activate(ctx: v.ExtensionContext) {
     await start(undefined, choice.label);
     if (
       selected &&
-      wasDiff instanceof v.TabInputTextDiff &&
-      wasDiff.original.scheme === scheme
+      (wasDiff instanceof v.TabInputWebview ||
+        (wasDiff instanceof v.TabInputTextDiff &&
+          wasDiff.original.scheme === scheme))
     ) {
       const file = session?.diff.changes.find(
         (change) => change.path === selected,
@@ -394,6 +403,8 @@ export function activate(ctx: v.ExtensionContext) {
   function current(arg?: Input) {
     if (!session) return;
     if (arg && !(arg instanceof v.Uri)) return arg.file;
+    if (!arg && inbox.activePath)
+      return session.diff.changes.find((f) => f.path === inbox.activePath);
     const uri = arg ?? v.window.activeTextEditor?.document.uri;
     const path =
       uri?.scheme === "file"
@@ -415,7 +426,7 @@ export function activate(ctx: v.ExtensionContext) {
       ).then(undefined, () => undefined);
     }
   }
-  async function open(file?: Change) {
+  async function open(file?: Change, focus?: Discussion, native = false) {
     if (!session) return;
     if (!file) return pick();
     const { root, base, mode: comparison } = session.diff;
@@ -427,6 +438,16 @@ export function activate(ctx: v.ExtensionContext) {
       );
       return;
     }
+    if (
+      !native &&
+      (await inbox.show(
+        file.path,
+        session.review.reviewed.has(file.path),
+        focus,
+      ))
+    )
+      return;
+    inbox.close();
     const side = (path: string, oid: string, side: string) =>
       v.Uri.from({
         scheme,
@@ -470,6 +491,7 @@ export function activate(ctx: v.ExtensionContext) {
     const { review, key } = session;
     if (review.reviewed.has(file.path) === desired) return;
     const marked = review.toggle(file);
+    if (file.path === inbox.activePath) inbox.updateReviewed(marked);
     const next = marked
       ? review.step({ path: file.path, visible: shown, skipReviewed: true })
       : undefined;
@@ -516,9 +538,19 @@ export function activate(ctx: v.ExtensionContext) {
         diff.changes,
         Object.fromEntries(active.review.reviewed),
       );
+      const visible = inbox.activePath;
+      const changed =
+        visible &&
+        active.diff.changes.find((f) => f.path === visible)?.version !==
+          diff.changes.find((f) => f.path === visible)?.version;
       active.diff = diff;
       active.review = review;
       render();
+      if (changed) {
+        const file = diff.changes.find((f) => f.path === visible);
+        if (file) await open(file);
+        else inbox.close();
+      }
       await ctx.workspaceState.update(
         active.key,
         Object.fromEntries(review.reviewed),
