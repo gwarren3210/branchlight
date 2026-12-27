@@ -102,12 +102,13 @@ export function reviewPage({
  nav,header{display:flex;align-items:center;gap:12px}nav{position:sticky;top:0;z-index:2;background:var(--vscode-editor-background);border-bottom:1px solid var(--vscode-panel-border);padding:10px 14px;flex-wrap:wrap}
  nav b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55vw}
  button{border:none;border-radius:5px;padding:5px 10px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);cursor:pointer}
- button:hover{background:var(--vscode-button-secondaryHoverBackground)}
+ button:disabled{opacity:.45;cursor:default}button:enabled:hover{background:var(--vscode-button-secondaryHoverBackground)}
  nav button:first-of-type,header a{margin-left:auto}
  #review{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
  .line{display:grid;grid-template-columns:4em 4em 2em 1fr;font:var(--vscode-editor-font-size)/1.55 var(--vscode-editor-font-family);min-height:1.55em}
- .line span,i{color:var(--vscode-editorLineNumber-foreground);user-select:none;text-align:right}
- i{text-align:center;font-style:normal}.add{background:var(--vscode-diffEditor-insertedLineBackground,rgba(46,160,67,.17))}.del{background:var(--vscode-diffEditor-removedLineBackground,rgba(248,81,73,.16))}
+ .line > span,.line > i{color:var(--vscode-editorLineNumber-foreground);user-select:none;text-align:right}
+ .line > code{background:transparent;color:inherit;border:0;border-radius:0;padding:0;margin:0;font:inherit;text-align:left;user-select:text}
+ .line > i{text-align:center;font-style:normal}.add{background:var(--vscode-diffEditor-insertedLineBackground,rgba(46,160,67,.17))}.del{background:var(--vscode-diffEditor-removedLineBackground,rgba(248,81,73,.16))}
  .add i{color:var(--vscode-gitDecoration-addedResourceForeground)}.del i{color:var(--vscode-gitDecoration-deletedResourceForeground)}
  code{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;font-family:var(--vscode-editor-font-family)}
  .hljs-keyword,.hljs-literal{color:#c586c0}.hljs-title,.hljs-type,.hljs-built_in{color:#4ec9b0}.hljs-string{color:#ce9178}.hljs-comment{color:#80a870}.hljs-number{color:#b5cea8}
@@ -121,14 +122,15 @@ export function reviewPage({
  article :last-child{margin-bottom:0}
  </style></head><body>
  <nav><b>${escape(path)}</b><small>${escape(base)} ↔ ${escape(mode)} · ${cards.length} ${cards.length === 1 ? "thread" : "threads"}</small>
- <button id="jump">Next thread ↓</button><button id="native">Cursor diff</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
+ <button id="jump"${cards.length ? "" : " disabled"}>Next thread ↓</button><button id="native">Cursor diff</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
  ${lines.join("")}
  <script nonce="${nonce}">
  const api=acquireVsCodeApi();
  const threads=Array.from(document.querySelectorAll("details"));
  let current=document.querySelector("#target")||threads.find(t=>t.open)||threads[0];
  function jump(t){current=t;t.open=true;t.scrollIntoView({block:"start"})}
- if(current.open)jump(current);
+ if(current?.open)jump(current);
+ else if(!current)document.querySelector(".add,.del")?.scrollIntoView({block:"center"});
  document.querySelector("#jump").onclick=()=>jump(threads[(threads.indexOf(current)+1)%threads.length]);
  for(const name of ["native","review"])document.getElementById(name).onclick=()=>api.postMessage(name);
  window.addEventListener("message",e=>document.querySelector("#review").textContent=e.data.reviewed?"Undo review":"✓ Mark reviewed");

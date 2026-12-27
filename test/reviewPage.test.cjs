@@ -39,3 +39,20 @@ test("review page places each thread immediately after its own side's line and e
   assert.doesNotMatch(page, /<script>alert|<img|href="command:/);
   assert.match(page, /<details open>/);
 });
+
+test("files without comments retain the toolbar and working review actions", () => {
+  const page = reviewPage({
+    before: "",
+    after: randomUUID(),
+    cards: [],
+    path: "example.ts",
+    mode: "Working Tree",
+    base: "main",
+    reviewed: false,
+  });
+  assert.match(page, /<button id="jump" disabled>/);
+  assert.match(page, /<button id="native">Cursor diff/);
+  assert.match(page, /<button id="review">✓ Mark reviewed/);
+  assert.match(page, /\.line > code\{background:transparent;color:inherit/);
+  assert.doesNotMatch(page, /\.line span,/);
+});

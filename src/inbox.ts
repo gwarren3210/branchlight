@@ -181,18 +181,12 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
       this.view.message =
         status.join(" · ") || (rows.length ? undefined : "No discussions.");
       this.events.fire();
-      const tab = v.window.tabGroups.activeTabGroup.activeTab?.input;
+      const path = this.activePath;
       if (
-        tab instanceof v.TabInputTextDiff &&
-        tab.original.scheme === "branchlight"
-      ) {
-        const side = JSON.parse(tab.original.query);
-        if (
-          side.root === target.diff.root &&
-          this.rows.some((r) => r.path === side.file && r.line && !r.outdated)
-        )
-          await this.showDiff(side.file);
-      }
+        path &&
+        this.rows.some((row) => row.path === path && row.line && !row.outdated)
+      )
+        await this.showDiff(path);
     } catch {
       if (generation === this.generation)
         this.view.message =
@@ -210,10 +204,7 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
     const id = ++this.request;
     const diff = this.target?.diff;
     const file = diff?.changes.find((f) => f.path === path);
-    const rows = this.rows.filter(
-      (row) => row.path === path && row.line && !row.outdated,
-    );
-    if (!file || !diff || !rows.length) return false;
+    if (!file || !diff) return false;
     const repo = new Repository(diff.root);
     const before = file.before ? await repo.blob(file.before) : "";
     const after =
@@ -226,6 +217,9 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
                 v.Uri.file(join(diff.root, path)),
               )
             ).getText();
+    const rows = this.rows.filter(
+      (row) => row.path === path && row.line && !row.outdated,
+    );
     const cards = [];
     for (const left of [false, true]) {
       const side = rows.filter((row) => !!row.left === left);
@@ -251,7 +245,6 @@ export class Inbox implements v.TreeDataProvider<Discussion>, v.Disposable {
       await this.read(focus);
       return true;
     }
-    if (!cards.length) return false;
     const html = reviewPage({
       before,
       after,
