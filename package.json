@@ -3,7 +3,7 @@
   "displayName": "Branchlight",
   "publisher": "ka1ku",
   "description": "Review branch commits and local changes in Cursor and VS Code.",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "private": true,
   "license": "UNLICENSED",
   "repository": {
@@ -147,10 +147,10 @@
       },
       {
         "command": "branchlight.unresolved",
-        "title": "Toggle Files with Unresolved Threads Only",
+        "title": "Toggle Comments Only",
         "category": "Branchlight",
         "icon": "$(comment-discussion)",
-        "toggled": "branchlight.unresolvedOnly",
+        "toggled": "branchlight.commentsOnly",
         "enablement": "branchlight.hasPR"
       },
       {

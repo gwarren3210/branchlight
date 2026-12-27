@@ -38,6 +38,11 @@ export class Explorer
   readonly onDidChangeFileDecorations = this.badgeEvent.event;
   private folder = "";
   private comments = new Map<string, FileDiscussion>();
+  private commentsOnly = false;
+  private readonly segmenter = new Intl.Segmenter();
+  hasComments(path: string) {
+    return this.comments.has(path);
+  }
   hasUnresolved(path: string) {
     return !!this.comments.get(path)?.open;
   }
@@ -49,7 +54,14 @@ export class Explorer
   private all?: string[];
   private changes?: Change[];
   private readonly siblings = new Map<string, string[]>();
-  reset(folder = "", review?: Review, files: Change[] = [], all?: string[]) {
+  reset(
+    folder = "",
+    review?: Review,
+    files: Change[] = [],
+    all?: string[],
+    commentsOnly = false,
+  ) {
+    this.commentsOnly = commentsOnly;
     if (this.all !== all || this.changes !== review?.changes) {
       this.changes = review?.changes;
       this.all = all;
@@ -208,6 +220,16 @@ export class Explorer
           .join(" · ");
         item.description += "  ·  " + status;
         item.tooltip += "\nGitHub threads · " + status;
+        if (this.commentsOnly && !open && resolved) {
+          const name = basename(f.path);
+          item.label = Array.from(
+            this.segmenter.segment(name),
+            (part) => part.segment + "\u0336",
+          ).join("");
+          item.accessibilityInformation = {
+            label: name + " · " + item.description,
+          };
+        }
       }
       if (reviewed)
         item.iconPath = new v.ThemeIcon(
