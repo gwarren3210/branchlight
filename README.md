@@ -2,9 +2,11 @@
 
 Review your coding agent’s changes as it works in Cursor or VS Code. Switch from the diff to the full project tree to find code the agent missed. When a file changes again, only that file loses its review checkmark.
 
-[![Branchlight walkthrough showing a receipt diff in the project tree](docs/branchlight.jpg)](docs/branchlight.mp4)
+[![A new formatPrice helper in Branchlight’s Changes view](docs/branchlight.jpg)](docs/branchlight.mp4)
 
-[Watch the 24-second demo](docs/branchlight.mp4) · Illustrated walkthrough with sample code
+[Watch the 18-second demo](docs/branchlight.mp4) · [Square version](docs/branchlight-x.mp4)
+
+Switch to **All Files** and watch what appears above `formatPrice.ts`. The demo animates the file tree and diffs from a sample project running in Branchlight.
 
 ## Install in Cursor or VS Code
 
