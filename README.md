@@ -54,7 +54,7 @@ Line threads appear below the corresponding diff line. Resolved threads start co
 
 Hover over a line in the GitHub patch and click **+** to start a thread. Drag down or up the line numbers, or Shift-click another **+** to extend a draft. Select consecutive eligible lines on one side of the patch. Edit or delete your own comments and replies when GitHub permits it. Deleting requires confirmation. Use **New PR comment** for a general note. Drafts stay in the current view until you select **Post on GitHub** or leave the file. Push local-only edits before commenting on those lines.
 
-**Reply** opens a draft. **Post reply on GitHub**, **Resolve on GitHub** and **Reopen on GitHub** update the shared PR using the current GitHub CLI account. Availability depends on GitHub permissions. Resolving a thread keeps the history. Marking a file reviewed stays local.
+**Reply** opens a draft. **Reply & Resolve** posts your reply and then resolves the thread before advancing. **Reply**, **Resolve on GitHub** and **Reopen on GitHub** update the shared PR using the current GitHub CLI account. Availability depends on GitHub permissions. Resolving a thread keeps the history. Marking a file reviewed stays local.
 
 ## Build
 

@@ -155,13 +155,26 @@ export class Inbox implements v.Disposable {
       !id ||
       message.page !== this.page ||
       this.busy.has(id) ||
-      !["reply", "resolve", "reopen", "edit", "delete"].includes(action)
+      ![
+        "reply",
+        "replyAndResolve",
+        "resolve",
+        "reopen",
+        "edit",
+        "delete",
+      ].includes(action)
     )
       return;
     this.busy.add(id);
     try {
       const client = new DiscussionClient(target.diff.root);
-      if (action === "delete" || action === "edit") {
+      let warning: string | undefined;
+      if (action === "replyAndResolve") {
+        const result = await client.replyAndResolve({ row, body });
+        if (result === "replyPosted")
+          warning =
+            "Reply posted. Resolution wasn’t confirmed. Refresh to check, or retry Resolve only.";
+      } else if (action === "delete" || action === "edit") {
         if (!message.comment) throw new Error("Missing comment");
         await client.modify({ row, id: message.comment, action, body });
       } else await client.act(row, action as ThreadAction, body);
@@ -169,7 +182,8 @@ export class Inbox implements v.Disposable {
       if (!row.messages.length)
         this.rows = this.rows.filter((item) => item !== row);
       const resolvedPath =
-        action === "resolve" &&
+        (action === "resolve" || action === "replyAndResolve") &&
+        row.resolved &&
         !message.hasDraft &&
         this.request === message.page &&
         this.activePath === row.path
@@ -183,6 +197,7 @@ export class Inbox implements v.Disposable {
       await this.panel?.webview.postMessage({
         id,
         html,
+        warning,
         advance: !!resolvedPath,
       });
     } catch {

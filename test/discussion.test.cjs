@@ -232,3 +232,76 @@ test("only the author with permission can change a comment, after confirmation f
     assert.equal(mutation.mock.callCount(), 3);
   }
 });
+
+test("reply and resolve checks permissions, posts once and only resolves a confirmed reply", async (t) => {
+  const client = new DiscussionClient(process.cwd());
+  const id = randomUUID(),
+    body = randomUUID();
+  const row = {
+    id,
+    canReply: true,
+    canResolve: false,
+    resolved: false,
+    messages: [],
+  };
+  const submit = () => client.replyAndResolve({ row, body });
+  const mutation = t.mock.method(client, "mutate", async () => ({}));
+  await assert.rejects(submit(), /Cannot resolve/);
+  row.canResolve = true;
+  await assert.rejects(
+    client.replyAndResolve({ row, body: " " }),
+    /Cannot reply/,
+  );
+  assert.equal(mutation.mock.callCount(), 0);
+  await assert.rejects(submit(), /Reply not confirmed/);
+  assert.equal(mutation.mock.callCount(), 1);
+  assert.equal(row.messages.length, 0);
+  mutation.mock.mockImplementation(async (query, variables) => {
+    if (query.includes("addPullRequestReviewThreadReply")) {
+      assert.deepEqual(variables, { id, body });
+      return { comment: { body, url: "https://github.com/" + randomUUID() } };
+    }
+    assert.match(query, /resolveReviewThread/);
+    assert.deepEqual(variables, { id });
+    return { thread: { id, isResolved: true, viewerCanUnresolve: true } };
+  });
+  assert.equal(await submit(), "resolved");
+  assert.equal(row.resolved, true);
+  assert.equal(row.messages.length, 1);
+  assert.equal(mutation.mock.callCount(), 3);
+  await assert.rejects(submit(), /Cannot resolve/);
+  assert.equal(mutation.mock.callCount(), 3);
+});
+test("a failed resolution keeps the confirmed reply and permits a resolve-only retry", async (t) => {
+  const client = new DiscussionClient(process.cwd());
+  const id = randomUUID(),
+    body = randomUUID();
+  const row = {
+    id,
+    canReply: true,
+    canResolve: true,
+    resolved: false,
+    messages: [],
+  };
+  const mutation = t.mock.method(client, "mutate", async () => {
+    throw Error("offline");
+  });
+  mutation.mock.mockImplementationOnce(async () => ({
+    comment: { body, url: "https://github.com/" + randomUUID() },
+  }));
+  assert.equal(await client.replyAndResolve({ row, body }), "replyPosted");
+  assert.equal(row.resolved, false);
+  assert.equal(row.messages.length, 1);
+  mutation.mock.mockImplementation(async () => ({
+    thread: { id, isResolved: true },
+  }));
+  await client.act(row, "resolve");
+  assert.equal(mutation.mock.callCount(), 3);
+  assert.equal(
+    mutation.mock.calls.filter((call) =>
+      call.arguments[0].includes("addPullRequestReviewThreadReply"),
+    ).length,
+    1,
+  );
+  assert.equal(row.resolved, true);
+});

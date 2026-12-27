@@ -386,6 +386,16 @@ export class DiscussionClient {
     if (result.updated?.id !== id) throw new Error("Edit not confirmed");
     Object.assign(message, result.updated);
   }
+  async replyAndResolve({ row, body }: { row: Discussion; body?: string }) {
+    if (!row.canResolve || row.resolved) throw new Error("Cannot resolve");
+    await this.act(row, "reply", body);
+    try {
+      await this.act(row, "resolve");
+      return "resolved" as const;
+    } catch {
+      return "replyPosted" as const;
+    }
+  }
   async act(row: Discussion, action: ThreadAction, body?: string) {
     const id = row.id;
     if (!id) throw new Error("Missing thread");

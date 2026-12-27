@@ -97,7 +97,11 @@ export function card({ row, selected }: Card) {
         (row.canReply ? '<button data-action="compose">Reply</button>' : "") +
         '<span role="status"></span></footer>' +
         (row.canReply
-          ? '<section hidden><textarea rows="3" aria-label="Reply to review thread" placeholder="Write a reply…"></textarea><button data-action="reply">Post reply on GitHub</button> <button data-action="cancel">Cancel</button></section>'
+          ? '<section hidden class="reply-box"><textarea rows="3" aria-label="Reply to review thread" placeholder="Write a reply… Markdown supported"></textarea><div class="actions"><button data-action="cancel">Cancel</button><button data-action="reply" title="Post a reply on GitHub without changing thread status">Reply</button>' +
+            (row.canResolve && !row.resolved
+              ? '<button data-action="replyAndResolve" title="Post on GitHub, resolve this thread and go to the next open thread">Reply &amp; Resolve</button>'
+              : "") +
+            "</div></section>"
           : "")
       : '<span role="status"></span>') +
     "</details>"
@@ -202,7 +206,23 @@ export function reviewPage({
  footer,section{padding:10px 16px;border-top:1px solid var(--vscode-panel-border)}
  footer{display:flex;gap:8px;align-items:center}
  textarea{box-sizing:border-box;width:100%;resize:vertical;padding:9px;margin-bottom:8px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);font:inherit;border:1px solid var(--vscode-focusBorder);border-radius:5px}
- [data-action="reply"]{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+ header{flex-wrap:wrap;gap:6px 12px}
+ header time,header a,footer [role=status]{font-size:.92em}
+ header button,summary button,[data-action="cancel"]{background:transparent;color:var(--vscode-descriptionForeground)}
+ summary{line-height:26px}
+ details:has(>.reply-box:not([hidden]))>footer [data-action="compose"],footer:has(>[role=status]:empty):not(:has(button)),details:has(>.reply-box:not([hidden]))>footer:has([role=status]:empty){display:none}
+ .reply-box{padding:12px 16px}
+ .reply-box textarea{display:block;min-height:76px;line-height:1.5}
+ .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+ .actions button{font-weight:500;min-height:28px}
+ .actions [data-action="cancel"]{margin-right:auto}
+ .actions button:last-child{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+ .actions button:last-child:enabled:hover{background:var(--vscode-button-hoverBackground)}
+ button:focus-visible,textarea:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:2px}
+ footer [role=status]{color:var(--vscode-descriptionForeground)}
+ footer [role=status].warning{color:var(--vscode-editorWarning-foreground)}
+ article pre{overflow:auto}
+ @media(max-width:560px){details{margin-inline:4px}.actions{gap:4px}.actions button{padding-inline:7px}}
  article :last-child{margin-bottom:0}
  main{padding-right:12px}
  #overview{position:fixed;right:0;bottom:0;width:12px;background:var(--vscode-editorOverviewRuler-background);z-index:1}
@@ -324,6 +344,7 @@ export function reviewPage({
    const article=event.target.closest("article");
    const editor=thread.querySelector(":scope > section");
    const status=thread.querySelector('[role=status]');
+   status.classList.remove("warning");
    const opened=thread.querySelector("section:not([hidden])");
    if(action==="cancel"||action==="discard"){
      const section=event.target.closest("section");
@@ -338,6 +359,7 @@ export function reviewPage({
    }
    if(["edit","delete","compose"].includes(action)){
      const section=article?article.querySelector("."+action):editor;
+     status.textContent="";
      section.hidden=false;
      if(action==="edit")article.querySelector("div").hidden=true;
      section.querySelector("textarea")?.focus();return;
@@ -345,12 +367,12 @@ export function reviewPage({
    const input=opened?.querySelector("textarea");
    if(input&&!input.value.trim()){input.focus();return}
    thread.querySelectorAll("button,textarea").forEach(el=>el.disabled=true);
-   status.textContent="Updating GitHub…";
-   const hasDraft=hasOpenDraft();
+   status.textContent=action==="replyAndResolve"?"Posting reply and resolving…":action==="reply"?"Posting reply…":"Updating GitHub…";
+   const hasDraft=hasOpenDraft(input);
    api.postMessage({id:thread.dataset.thread,hasDraft,page:${page ?? 0},comment:article?.dataset.comment,action:action==="save"?"edit":action==="confirm"?"delete":action,body:input?.value});
  });
- function hasOpenDraft(){
-   return drafts.size>0||!!document.querySelector("details section:not([hidden]) textarea");
+ function hasOpenDraft(submitting){
+   return drafts.size>0||Array.from(document.querySelectorAll("details section:not([hidden]) textarea")).some(input=>input!==submitting);
  }
  const unresolved=t=>!t.hasAttribute("data-resolved");
  let current=document.querySelector("#target")||fileThreads().find(unresolved);
@@ -409,6 +431,12 @@ export function reviewPage({
    template.innerHTML=data.html;
    const updated=template.content.firstElementChild;
    thread.replaceChildren(...updated.childNodes);
+   if(data.warning){
+     const status=thread.querySelector("[role=status]");
+     status.classList.add("warning");
+     status.textContent=data.warning;
+     thread.open=true;
+   }
    const resolved=updated.hasAttribute("data-resolved");
    thread.open=!resolved&&(thread.open||updated.open||!unresolved(thread));
    thread.toggleAttribute("data-resolved",resolved);

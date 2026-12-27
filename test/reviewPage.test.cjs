@@ -120,3 +120,24 @@ test("even a targeted resolved thread stays collapsed and is skipped by navigati
   });
   assert.match(page, /<button id="jump" disabled>/);
 });
+
+test("reply and resolve is offered only on open threads with both permissions", () => {
+  const row = {
+    id: randomUUID(),
+    source: "GitHub",
+    messages: [],
+    canReply: true,
+    canResolve: true,
+  };
+  const render = () => card({ row });
+  assert.match(render(), /data-action="replyAndResolve"/);
+  assert.match(render(), /data-action="reply"/);
+  row.resolved = true;
+  assert.doesNotMatch(render(), /data-action="replyAndResolve"/);
+  row.resolved = false;
+  row.canResolve = false;
+  assert.doesNotMatch(render(), /data-action="replyAndResolve"/);
+  row.canResolve = true;
+  row.canReply = false;
+  assert.doesNotMatch(render(), /data-action="replyAndResolve"/);
+});
