@@ -32,7 +32,7 @@ If available, the GitHub CLI looks up the current branch's PR number and target.
 
 ## PR comments
 
-The Changes tree shows open and resolved GitHub thread counts per file. Toggle the speech bubbles in the PR toolbar to show only files with unresolved threads. Toggle again to restore your previous view. Resolve or reopen a thread from its header. Counts update when GitHub confirms the action. The review toolbar opens general PR comments and reviews. Claude and Linear posts on GitHub appear alongside other authors. No separate connection is needed.
+The Changes tree shows open and resolved GitHub thread counts per file. Toggle the speech bubbles in the PR toolbar to show only files with unresolved threads. Resolving the last open thread advances to the next matching file unless you have a draft open. Toggle again to restore your previous view. Resolve or reopen a thread from its header. Counts update when GitHub confirms the action. The review toolbar opens general PR comments and reviews. Claude and Linear posts on GitHub appear alongside other authors. No separate connection is needed.
 
 Line threads appear below the corresponding diff line. Resolved threads start collapsed. Other file threads includes outdated comments and threads without a reliable line match. Use the right-hand overview to jump to additions, deletions, and threads. Refresh the comparison to fetch new comments.
 

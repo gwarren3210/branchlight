@@ -141,3 +141,24 @@ test("an incomplete Git override in the host does not break branch discovery", a
   await Repository.at(process.cwd());
   assert.equal(process.env.GIT_CONFIG_COUNT, "1");
 });
+
+test("resolving a file advances in filtered order and stops on the final file", () => {
+  const changes = Array.from({ length: 4 }, () => ({
+    path: randomUUID(),
+    version: randomUUID(),
+  }));
+  const [first, hidden, middle, last] = changes;
+  const review = new Review(changes);
+  const visible = [first, middle, last];
+  assert.equal(review.afterResolution({ path: middle.path, visible }), last);
+  assert.equal(review.afterResolution({ path: last.path, visible }), first);
+  assert.equal(
+    review.afterResolution({ path: hidden.path, visible }),
+    undefined,
+  );
+  assert.equal(
+    review.afterResolution({ path: last.path, visible: [last] }),
+    undefined,
+  );
+  assert.equal(review.reviewed.size, 0);
+});

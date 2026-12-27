@@ -344,7 +344,8 @@ export function reviewPage({
    if(input&&!input.value.trim()){input.focus();return}
    thread.querySelectorAll("button,textarea").forEach(el=>el.disabled=true);
    status.textContent="Updating GitHub…";
-   api.postMessage({id:thread.dataset.thread,page:${page ?? 0},comment:article?.dataset.comment,action:action==="save"?"edit":action==="confirm"?"delete":action,body:input?.value});
+   const hasDraft=drafts.size>0||!!document.querySelector("details section:not([hidden]) textarea");
+   api.postMessage({id:thread.dataset.thread,hasDraft,page:${page ?? 0},comment:article?.dataset.comment,action:action==="save"?"edit":action==="confirm"?"delete":action,body:input?.value});
  });
  const unresolved=t=>!t.hasAttribute("data-resolved");
  let current=document.querySelector("#target")||threads.find(t=>t.open);

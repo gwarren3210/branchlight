@@ -27,9 +27,25 @@ export function activate(ctx: v.ExtensionContext) {
   const explorer = use(new Explorer());
   const inbox = use(
     new Inbox(
-      (counts) => {
+      (counts, resolvedPath) => {
         explorer.setComments(counts);
-        if (unresolvedOnly) render();
+        if (!unresolvedOnly) return;
+        const next =
+          resolvedPath &&
+          !explorer.hasUnresolved(resolvedPath) &&
+          session?.selected === resolvedPath
+            ? session.review.afterResolution({
+                path: resolvedPath,
+                visible: shown,
+              })
+            : undefined;
+        render();
+        if (next)
+          void open(next).catch(() =>
+            v.window.showWarningMessage(
+              "Branchlight could not open " + next.path,
+            ),
+          );
       },
       async (path, focus) => {
         const file = session?.diff.changes.find(

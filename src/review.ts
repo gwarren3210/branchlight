@@ -14,6 +14,11 @@ export class Review {
     this.reviewed.set(change.path, change.version);
     return true;
   }
+  afterResolution({ path, visible }: { path: string; visible: Change[] }) {
+    if (visible.length < 2 || !visible.some((file) => file.path === path))
+      return;
+    return this.step({ path, visible });
+  }
   step({
     path,
     visible,

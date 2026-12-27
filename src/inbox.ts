@@ -36,7 +36,10 @@ export class Inbox implements v.Disposable {
   }
   private target?: Target;
   constructor(
-    private readonly counts: (counts: Map<string, FileDiscussion>) => void,
+    private readonly counts: (
+      counts: Map<string, FileDiscussion>,
+      resolvedPath?: string,
+    ) => void,
     private readonly showDiff: (
       path: string,
       focus?: Discussion,
@@ -136,6 +139,7 @@ export class Inbox implements v.Disposable {
     action: string;
     body?: string;
     comment?: string;
+    hasDraft?: boolean;
     page: number;
   }) {
     const { id, action, body } = message;
@@ -164,7 +168,14 @@ export class Inbox implements v.Disposable {
       if (!this.rows.includes(row)) return;
       if (!row.messages.length)
         this.rows = this.rows.filter((item) => item !== row);
-      this.counts(commentCounts(this.rows));
+      const resolvedPath =
+        action === "resolve" &&
+        !message.hasDraft &&
+        this.request === message.page &&
+        this.activePath === row.path
+          ? row.path
+          : undefined;
+      this.counts(commentCounts(this.rows), resolvedPath);
       if (this.page !== message.page) return;
       const html = row.messages.length
         ? card({ row, line: 0, selected: false })
