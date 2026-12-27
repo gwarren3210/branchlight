@@ -3,7 +3,7 @@
   "displayName": "Branchlight",
   "publisher": "ka1ku",
   "description": "Review branch commits and local changes in Cursor and VS Code.",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "license": "UNLICENSED",
   "repository": {

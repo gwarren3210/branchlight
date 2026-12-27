@@ -65,7 +65,7 @@ export function card({ row, selected }: Card) {
     (threadId ? 'data-thread="' + escape(threadId) + '" ' : "") +
     (row.resolved ? 'data-resolved="true" ' : "") +
     (selected ? 'id="target" ' : "") +
-    (selected || (row.id && !row.resolved && !row.outdated) ? "open" : "") +
+    (!row.resolved && (selected || (row.id && !row.outdated)) ? "open" : "") +
     "><summary>" +
     (row.startLine && row.line
       ? "Lines " + row.startLine + "–" + row.line + " · "
@@ -220,7 +220,7 @@ export function reviewPage({
  <nav><b>${escape(path)}</b><small>${escape(base)} ↔ ${escape(mode)} · ${cards.length} ${cards.length === 1 ? "thread" : "threads"}</small>
  ${pr ? '<button data-new="general">New PR comment</button>' : ""}
  ${general.length || pr ? '<button id="general">PR comments (' + general.length + ")</button>" : ""}
- <button id="jump"${cards.length ? "" : " disabled"}>Next thread ↓</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
+ <button id="jump"${cards.some((c) => !c.row.resolved) ? "" : " disabled"}>Next thread ↓</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
  <template id="compose"><div class="draft"><section><strong></strong><textarea required rows="4" aria-label="New GitHub comment" placeholder="Leave a comment… Markdown supported"></textarea><button class="publish">Post on GitHub</button> <button type="button">Cancel</button><span role="status"></span></section></div></template>
  <aside hidden>${commentList(general)}</aside>
  ${unmapped.length ? "<details><summary>Other file threads (" + unmapped.length + ")</summary>" + commentList(unmapped) + "</details>" : ""}
@@ -346,11 +346,20 @@ export function reviewPage({
    status.textContent="Updating GitHub…";
    api.postMessage({id:thread.dataset.thread,page:${page ?? 0},comment:article?.dataset.comment,action:action==="save"?"edit":action==="confirm"?"delete":action,body:input?.value});
  });
- let current=document.querySelector("#target")||threads.find(t=>t.open)||threads[0];
- function jump(t){current=t;t.open=true;t.scrollIntoView({block:"start"})}
- if(current?.open)jump(current);
- else if(!current)document.querySelector(".add,.del")?.scrollIntoView({block:"center"});
- document.querySelector("#jump").onclick=()=>jump(threads[(threads.indexOf(current)+1)%threads.length]);
+ const unresolved=t=>!t.hasAttribute("data-resolved");
+ let current=document.querySelector("#target")||threads.find(t=>t.open);
+ function jump(t){
+   current=t;
+   if(unresolved(t))t.open=true;
+   t.scrollIntoView({block:"start"});
+ }
+ if(current)jump(current);
+ else document.querySelector(".add,.del")?.scrollIntoView({block:"center"});
+ document.querySelector("#jump").onclick=()=>{
+   const start=threads.indexOf(current)+1;
+   const next=threads.slice(start).concat(threads.slice(0,start)).find(unresolved);
+   if(next)jump(next);
+ };
  document.querySelector("#review").onclick=()=>api.postMessage("review");
  window.addEventListener("message",({data})=>{
    if(data.created){
@@ -392,15 +401,14 @@ export function reviewPage({
    const updated=template.content.firstElementChild;
    thread.replaceChildren(...updated.childNodes);
    const resolved=updated.hasAttribute("data-resolved");
-   const changed=resolved!==thread.hasAttribute("data-resolved");
+   thread.open=!resolved&&(thread.open||updated.open||!unresolved(thread));
    thread.toggleAttribute("data-resolved",resolved);
-   thread.open=changed?!resolved:thread.open||updated.open;
    updateCounts();
  });
  function updateCounts(){
    threads.splice(0,threads.length,...document.querySelectorAll("main details"));
    if(!threads.includes(current))current=null;
-   document.querySelector("#jump").disabled=!threads.length;
+   document.querySelector("#jump").disabled=!threads.some(unresolved);
    const label=document.querySelector("nav small");
    label.textContent=label.textContent.replace(/[0-9]+ threads?$/,threads.length+(threads.length===1?" thread":" threads"));
    const general=document.querySelector("#general");

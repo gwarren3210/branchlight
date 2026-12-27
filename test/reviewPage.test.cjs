@@ -100,3 +100,23 @@ test("thread headers show permitted GitHub actions even when collapsed", () => {
     /data-resolved="true" ><summary>[^<]*<button data-action="reopen"/,
   );
 });
+
+test("even a targeted resolved thread stays collapsed and is skipped by navigation", () => {
+  const row = {
+    id: randomUUID(),
+    source: "GitHub",
+    resolved: true,
+    messages: [],
+  };
+  const target = { row, selected: true, line: 1 };
+  assert.doesNotMatch(card(target), /<details [^>]*open>/);
+  const page = reviewPage({
+    before: "",
+    after: randomUUID(),
+    path: "file.txt",
+    mode: "HEAD",
+    base: "main",
+    cards: [target],
+  });
+  assert.match(page, /<button id="jump" disabled>/);
+});
