@@ -220,7 +220,7 @@ export function reviewPage({
  <nav><b>${escape(path)}</b><small>${escape(base)} ↔ ${escape(mode)} · ${cards.length} ${cards.length === 1 ? "thread" : "threads"}</small>
  ${pr ? '<button data-new="general">New PR comment</button>' : ""}
  ${general.length || pr ? '<button id="general">PR comments (' + general.length + ")</button>" : ""}
- <button id="jump"${cards.some((c) => !c.row.resolved) ? "" : " disabled"}>Next thread ↓</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
+ <button id="jump"${cards.some((c) => !c.row.resolved) || unmapped.some((row) => !row.resolved) ? "" : " disabled"}>Next thread ↓</button><button id="review">${reviewed ? "Undo review" : "✓ Mark reviewed"}</button></nav>
  <template id="compose"><div class="draft"><section><strong></strong><textarea required rows="4" aria-label="New GitHub comment" placeholder="Leave a comment… Markdown supported"></textarea><button class="publish">Post on GitHub</button> <button type="button">Cancel</button><span role="status"></span></section></div></template>
  <aside hidden>${commentList(general)}</aside>
  ${unmapped.length ? "<details><summary>Other file threads (" + unmapped.length + ")</summary>" + commentList(unmapped) + "</details>" : ""}
@@ -230,6 +230,8 @@ export function reviewPage({
  const api=acquireVsCodeApi();
  const threads=Array.from(document.querySelectorAll("main details"));
  const aside=document.querySelector("aside");
+ const other=document.querySelector("body>details");
+ const fileThreads=()=>threads.concat(Array.from(other?.querySelectorAll("details[data-thread]")??[]));
  const drafts=new Map();
  const buttons=new Map([...document.querySelectorAll(".plus")].map(b=>[b.dataset.new,b]));
  let active,drag;
@@ -344,23 +346,29 @@ export function reviewPage({
    if(input&&!input.value.trim()){input.focus();return}
    thread.querySelectorAll("button,textarea").forEach(el=>el.disabled=true);
    status.textContent="Updating GitHub…";
-   const hasDraft=drafts.size>0||!!document.querySelector("details section:not([hidden]) textarea");
+   const hasDraft=hasOpenDraft();
    api.postMessage({id:thread.dataset.thread,hasDraft,page:${page ?? 0},comment:article?.dataset.comment,action:action==="save"?"edit":action==="confirm"?"delete":action,body:input?.value});
  });
+ function hasOpenDraft(){
+   return drafts.size>0||!!document.querySelector("details section:not([hidden]) textarea");
+ }
  const unresolved=t=>!t.hasAttribute("data-resolved");
- let current=document.querySelector("#target")||threads.find(t=>t.open);
+ let current=document.querySelector("#target")||fileThreads().find(unresolved);
  function jump(t){
    current=t;
+   if(other?.contains(t))other.open=true;
    if(unresolved(t))t.open=true;
    t.scrollIntoView({block:"start"});
  }
  if(current)jump(current);
  else document.querySelector(".add,.del")?.scrollIntoView({block:"center"});
- document.querySelector("#jump").onclick=()=>{
-   const start=threads.indexOf(current)+1;
-   const next=threads.slice(start).concat(threads.slice(0,start)).find(unresolved);
+ function jumpNext(from){
+   const items=fileThreads();
+   const start=items.indexOf(from)+1;
+   const next=items.slice(start).concat(items.slice(0,start)).find(unresolved);
    if(next)jump(next);
- };
+ }
+ document.querySelector("#jump").onclick=()=>jumpNext(current);
  document.querySelector("#review").onclick=()=>api.postMessage("review");
  window.addEventListener("message",({data})=>{
    if(data.created){
@@ -405,16 +413,17 @@ export function reviewPage({
    thread.open=!resolved&&(thread.open||updated.open||!unresolved(thread));
    thread.toggleAttribute("data-resolved",resolved);
    updateCounts();
+   if(data.advance && resolved && !hasOpenDraft())jumpNext(thread);
  });
  function updateCounts(){
    threads.splice(0,threads.length,...document.querySelectorAll("main details"));
-   if(!threads.includes(current))current=null;
-   document.querySelector("#jump").disabled=!threads.some(unresolved);
+   const items=fileThreads();
+   if(!items.includes(current))current=null;
+   document.querySelector("#jump").disabled=!items.some(unresolved);
    const label=document.querySelector("nav small");
    label.textContent=label.textContent.replace(/[0-9]+ threads?$/,threads.length+(threads.length===1?" thread":" threads"));
    const general=document.querySelector("#general");
    if(general)general.textContent="PR comments ("+aside.children.length+")";
-   const other=document.querySelector("body>details");
    if(other)other.querySelector("summary").textContent="Other file threads ("+other.querySelectorAll("details").length+")";
    overview();
  }

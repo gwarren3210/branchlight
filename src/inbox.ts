@@ -180,7 +180,11 @@ export class Inbox implements v.Disposable {
       const html = row.messages.length
         ? card({ row, line: 0, selected: false })
         : null;
-      await this.panel?.webview.postMessage({ id, html });
+      await this.panel?.webview.postMessage({
+        id,
+        html,
+        advance: !!resolvedPath,
+      });
     } catch {
       if (this.rows.includes(row) && this.page === message.page)
         await this.panel?.webview.postMessage({
