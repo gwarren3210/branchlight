@@ -3,7 +3,7 @@
   "displayName": "Branchlight",
   "publisher": "ka1ku",
   "description": "Review committed branch changes in the Explorer. Navigate diffs, track reviewed files and switch between changed files and the full tree.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "license": "UNLICENSED",
   "repository": {
@@ -48,13 +48,13 @@
         "command": "branchlight.toggle",
         "title": "Toggle Review Mode",
         "category": "Branchlight",
-        "icon": "$(git-pull-request)"
+        "icon": "$(debug-stop)"
       },
       {
         "command": "branchlight.files",
-        "title": "Toggle Changed Files Only",
+        "title": "Switch Between Changes and Explorer",
         "category": "Branchlight",
-        "icon": "$(list-tree)"
+        "icon": "$(files)"
       },
       {
         "command": "branchlight.open",
@@ -115,6 +115,12 @@
         "title": "Toggle Hide Generated Files",
         "category": "Branchlight",
         "icon": "$(filter)"
+      },
+      {
+        "command": "branchlight.show",
+        "title": "Open Branchlight",
+        "category": "Branchlight",
+        "icon": "$(git-branch)"
       }
     ],
     "keybindings": [
@@ -160,13 +166,12 @@
       }
     ],
     "views": {
-      "explorer": [
+      "branchlight": [
         {
           "id": "branchlight.changed",
-          "name": "Branchlight · Changes",
-          "when": "branchlight.changedOnly",
-          "type": "tree",
-          "icon": "$(git-pull-request)"
+          "name": "Changes",
+          "contextualTitle": "Branchlight",
+          "icon": "assets/branchlight.svg"
         }
       ]
     },
@@ -208,38 +213,38 @@
       "view/title": [
         {
           "command": "branchlight.files",
-          "when": "view == branchlight.changed",
+          "when": "view == branchlight.changed && branchlight.active",
           "group": "navigation@0"
         },
         {
           "command": "branchlight.pick",
-          "when": "view == branchlight.changed",
+          "when": "view == branchlight.changed && branchlight.active",
           "group": "navigation@1"
         },
         {
           "command": "branchlight.hide",
-          "when": "view == branchlight.changed",
+          "when": "view == branchlight.changed && branchlight.active",
           "group": "branchlight@2"
         },
         {
           "command": "branchlight.generated",
-          "when": "view == branchlight.changed",
+          "when": "view == branchlight.changed && branchlight.active",
           "group": "branchlight@3"
         },
         {
           "command": "branchlight.refresh",
-          "when": "view == branchlight.changed",
-          "group": "branchlight@4"
+          "when": "view == branchlight.changed && branchlight.active",
+          "group": "navigation@2"
         },
         {
           "command": "branchlight.base",
-          "when": "view == branchlight.changed",
+          "when": "view == branchlight.changed && branchlight.active",
           "group": "branchlight@5"
         },
         {
           "command": "branchlight.toggle",
-          "when": "view == branchlight.changed",
-          "group": "branchlight@6"
+          "when": "view == branchlight.changed && branchlight.active",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [
@@ -283,6 +288,27 @@
           "description": "Glob patterns for the optional generated-file filter."
         }
       }
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "branchlight",
+          "title": "Branchlight",
+          "icon": "assets/branchlight.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "branchlight.changed",
+        "when": "!branchlight.active && !branchlight.loading && workspaceFolderCount != 0",
+        "contents": "Review committed changes against the pull request base or a branch you choose.\n[Start Review](command:branchlight.toggle)\n[Choose Comparison Base](command:branchlight.base)\nUse Ctrl+Alt+F to switch between changes and the Explorer."
+      },
+      {
+        "view": "branchlight.changed",
+        "when": "workspaceFolderCount == 0",
+        "contents": "Open a Git worktree to start reviewing.\n[Open Folder](command:workbench.action.files.openFolder)"
+      }
+    ]
   }
 }

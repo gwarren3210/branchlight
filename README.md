@@ -1,8 +1,8 @@
 # Branchlight
 
-Review a branch in Cursor or VS Code. Click **Review** in the status bar to start or stop. The extension starts off and only adds its own file and folder decorations during a review.
+Review a branch in Cursor or VS Code. Click the branch and checkmark icon in the Activity Bar to open **Branchlight**, then **Start Review**. You can also run **Branchlight: Open Branchlight** or click **Review** in the status bar. The extension starts off and only adds its own file and folder decorations during a review.
 
-**All files** keeps the Explorer intact. Click the layout control in the status bar to focus **Branchlight · Changes**, a changed-files tree inside Explorer. Normal clicks open working files. Right-click a changed file to compare committed revisions. The changed-files tree includes deleted files and line counts. Its inline diff button opens a comparison. Its menu can hide reviewed or generated files.
+**All files** keeps the Explorer intact. Click the layout control in the status bar to focus **Branchlight**, a dedicated sidebar containing the changed files. Switch back with the files icon in the panel toolbar. The stop button ends the review and clears the Explorer highlights. Normal clicks open working files. Right-click a changed file to compare committed revisions. The changed-files tree includes deleted files and line counts. Its inline diff button opens a comparison. Its menu can hide reviewed or generated files.
 
 | Shortcut | Action |
 | --- | --- |
