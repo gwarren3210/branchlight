@@ -40,6 +40,8 @@ export type Discussion = {
   path?: string;
   line?: number;
   head?: string;
+  base?: string;
+  left?: boolean;
 };
 const fields = "author{login} body url createdAt";
 const page = "pageInfo{hasNextPage endCursor}";
@@ -103,13 +105,14 @@ export class DiscussionClient {
       body: string;
       headRefName: string;
       headRefOid: string;
+      baseRefOid: string;
       number: number;
     } = await this.gh(
       "pr",
       "view",
       String(number),
       "--json",
-      "id,title,body,headRefName,headRefOid,number",
+      "id,title,body,headRefName,headRefOid,baseRefOid,number",
     );
     const fetchPages = async <T>(
       key: keyof typeof githubFields,
@@ -188,8 +191,9 @@ export class DiscussionClient {
         source: source(messages[0].author),
         messages,
         path: thread.path,
-        line:
-          thread.diffSide === "RIGHT" ? (thread.line ?? undefined) : undefined,
+        line: thread.line ?? undefined,
+        left: thread.diffSide === "LEFT",
+        base: info.baseRefOid,
         head: info.headRefOid,
         resolved: thread.isResolved,
         outdated: thread.isOutdated,
@@ -237,5 +241,34 @@ export class DiscussionClient {
         : undefined;
     } while (cursor);
     return groupIssue(key, rows);
+  }
+}
+
+export function anchorLine(original: string, current: string, line: number) {
+  const before = original.split(/\r?\n/);
+  const after = current.split(/\r?\n/);
+  const index = line - 1;
+  if (index < 0 || index >= before.length) return;
+  if (original === current) return line;
+  for (let radius = 3; radius >= 0; radius--) {
+    const start = Math.max(0, index - radius);
+    const snippet = before.slice(start, index + radius + 1);
+    if (!snippet.some((text) => /[\p{L}\p{N}]/u.test(text))) continue;
+    const find = (lines: string[]) => {
+      let found: number | undefined;
+      for (let i = 0; i <= lines.length - snippet.length; i++) {
+        if (
+          lines[i] !== snippet[0] ||
+          !snippet.every((text, j) => lines[i + j] === text)
+        )
+          continue;
+        if (found !== undefined) return;
+        found = i;
+      }
+      return found;
+    };
+    if (find(before) !== start) return;
+    const match = find(after);
+    if (match !== undefined) return match + line - start;
   }
 }

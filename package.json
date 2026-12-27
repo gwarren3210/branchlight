@@ -3,7 +3,7 @@
   "displayName": "Branchlight",
   "publisher": "ka1ku",
   "description": "Review branch commits and local changes in Cursor and VS Code.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "license": "UNLICENSED",
   "repository": {
@@ -230,6 +230,7 @@
         {
           "id": "branchlight.discussion",
           "name": "Discussions",
+          "visibility": "collapsed",
           "when": "branchlight.active",
           "icon": "assets/branchlight.svg"
         }
@@ -364,7 +365,7 @@
           "group": "inline@1"
         },
         {
-          "command": "branchlight.locate",
+          "command": "branchlight.read",
           "when": "view == branchlight.discussion && viewItem == anchored",
           "group": "inline@0"
         },

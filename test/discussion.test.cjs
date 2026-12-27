@@ -1,7 +1,12 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
-const { DiscussionClient, issueKeys, source } = require("../out/discussion");
+const {
+  anchorLine,
+  DiscussionClient,
+  issueKeys,
+  source,
+} = require("../out/discussion");
 
 test("review providers and linked issue references", () => {
   assert.equal(source({ login: "claude[bot]" }), "Claude");
@@ -72,4 +77,18 @@ test("Linear access failure does not expose credentials", async (t) => {
     new DiscussionClient(process.cwd()).linear("AB-123", randomUUID()),
     { message: "Linear request failed" },
   );
+});
+
+test("inline comments follow shifted code and skip missing or ambiguous anchors", () => {
+  const body = randomUUID();
+  const prefix = randomUUID();
+  const text = [prefix, body, "}"].join("\n");
+  assert.equal(anchorLine(text, text, 2), 2);
+  assert.equal(anchorLine(text, "\n" + text, 2), 3);
+  assert.equal(
+    anchorLine(text, text.replace(body, randomUUID()), 2),
+    undefined,
+  );
+  assert.equal(anchorLine(text, text + "\n" + text, 2), undefined);
+  assert.equal(anchorLine(text, text, 4), undefined);
 });

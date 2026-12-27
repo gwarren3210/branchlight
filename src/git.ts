@@ -133,6 +133,11 @@ export class Repository {
       ),
     };
   }
+  async mergeBase(base: string, head: string) {
+    if (![base, head].every((id) => /^[0-9a-f]{40,64}$/.test(id)))
+      throw new Error("Invalid commit");
+    return (await this.git("merge-base", base, head)).trim();
+  }
   async fileId(head: string, path: string) {
     if (!/^[0-9a-f]{40,64}$/.test(head)) throw new Error("Invalid commit");
     return (
@@ -169,7 +174,7 @@ export class Repository {
         base + "^{commit}",
       )
     ).trim();
-    const ancestor = (await this.git("merge-base", target, head)).trim();
+    const ancestor = await this.mergeBase(target, head);
     return this.refresh({
       root: this.root,
       head,

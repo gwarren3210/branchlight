@@ -32,9 +32,9 @@ If available, the GitHub CLI looks up the current branch's PR number and target.
 
 ## Discussions
 
-When GitHub CLI finds a PR, Discussions shows GitHub conversation comments, review summaries, decisions and inline threads. Claude and Linear integration posts on GitHub are labeled by author. Refresh from the discussion toolbar. Click a row to read it, use the file icon to open its diff, or follow the external link to reply at the source.
+When GitHub CLI finds a PR, Discussions shows GitHub conversation comments, review summaries, decisions and inline threads. Claude and Linear integration posts on GitHub are labeled by author. Refresh from the discussion toolbar. Click a line discussion to jump to the diff. Use the comment icon to read the entire thread or follow the external link to reply at the source.
 
-Branchlight shows inline threads for current right-side anchors when the open file matches the PR revision. Other comments, including outdated and left-side threads, stay in Discussions. Local Claude chats are private and are never scanned.
+Open threads expand on the corresponding side of the diff. Resolved threads start collapsed. When local edits shift lines, Branchlight verifies the location against the original text. Outdated, ambiguous and general comments stay in Discussions. Local Claude chats are private and are never scanned.
 
 For issue-only comments, use **Branchlight: Connect or Disconnect Linear** to store a read-only personal Linear API key in Cursor secret storage. Submit a blank value to remove it. An inherited LINEAR_API_KEY is also supported. Branchlight looks up at most twelve issue identifiers in the PR title, description, branch and Linear integration comments through Linear’s GraphQL API. Discussion access is read-only.
 
