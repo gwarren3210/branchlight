@@ -1,6 +1,7 @@
 import * as v from "vscode";
 import { relative, join, dirname, basename } from "node:path";
 import type { Change } from "./git";
+import type { FileDiscussion } from "./discussion";
 import type { Review } from "./review";
 
 export type Entry = {
@@ -36,8 +37,8 @@ export class Explorer
   readonly onDidChangeTreeData = this.treeEvent.event;
   readonly onDidChangeFileDecorations = this.badgeEvent.event;
   private folder = "";
-  private comments = new Map<string, number>();
-  setComments(counts: Map<string, number>) {
+  private comments = new Map<string, FileDiscussion>();
+  setComments(counts: Map<string, FileDiscussion>) {
     this.comments = counts;
     this.treeEvent.fire();
   }
@@ -187,16 +188,26 @@ export class Explorer
             ? "reviewed"
             : "change";
       item.description = reviewed ? "Reviewed" : counts(f);
-      const comments = this.comments.get(f.path);
-      if (comments)
-        item.description +=
-          "  ·  " + comments + (comments === 1 ? " comment" : " comments");
       item.label = basename(f.path);
       item.tooltip =
         (f.oldPath !== f.path ? f.oldPath + " → " : "") +
         f.path +
         " · " +
         counts(f);
+      const stats = this.comments.get(f.path);
+      if (stats) {
+        const { comments, open, resolved } = stats;
+        const status = [
+          open && open + " open",
+          resolved && resolved + " resolved",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const total = comments + (comments === 1 ? " comment" : " comments");
+        item.description += "  ·  " + status + " · " + total;
+        item.tooltip +=
+          "\nGitHub threads · " + status + " · " + total + " including replies";
+      }
       if (reviewed)
         item.iconPath = new v.ThemeIcon(
           "check",

@@ -82,3 +82,21 @@ test("range labels and ownership controls keep raw Markdown safe", () => {
   assert.match(render(), /data-action="confirm"/);
   assert.doesNotMatch(render(), /<script>/);
 });
+
+test("thread headers show permitted GitHub actions even when collapsed", () => {
+  const row = {
+    id: randomUUID(),
+    source: "GitHub",
+    messages: [],
+    canResolve: true,
+  };
+  const render = () => card({ row });
+  assert.match(render(), /<summary>[^<]*<button data-action="resolve"/);
+  row.resolved = true;
+  assert.doesNotMatch(render(), /data-action="resolve"|data-action="reopen"/);
+  row.canReopen = true;
+  assert.match(
+    render(),
+    /data-resolved="true" ><summary>[^<]*<button data-action="reopen"/,
+  );
+});

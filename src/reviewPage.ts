@@ -63,6 +63,7 @@ export function card({ row, selected }: Card) {
   return (
     "<details " +
     (threadId ? 'data-thread="' + escape(threadId) + '" ' : "") +
+    (row.resolved ? 'data-resolved="true" ' : "") +
     (selected ? 'id="target" ' : "") +
     (selected || (row.id && !row.resolved && !row.outdated) ? "open" : "") +
     "><summary>" +
@@ -82,18 +83,18 @@ export function card({ row, selected }: Card) {
               .trim()
               .slice(0, 85),
           )) +
+    (row.resolved
+      ? row.canReopen
+        ? '<button data-action="reopen">Reopen on GitHub</button>'
+        : ""
+      : row.canResolve
+        ? '<button data-action="resolve">Resolve on GitHub</button>'
+        : "") +
     "</summary>" +
     messages +
     (row.id
       ? "<footer>" +
         (row.canReply ? '<button data-action="compose">Reply</button>' : "") +
-        (row.resolved
-          ? row.canReopen
-            ? '<button data-action="reopen">Reopen on GitHub</button>'
-            : ""
-          : row.canResolve
-            ? '<button data-action="resolve">Resolve on GitHub</button>'
-            : "") +
         '<span role="status"></span></footer>' +
         (row.canReply
           ? '<section hidden><textarea rows="3" aria-label="Reply to review thread" placeholder="Write a reply…"></textarea><button data-action="reply">Post reply on GitHub</button> <button data-action="cancel">Cancel</button></section>'
@@ -190,7 +191,10 @@ export function reviewPage({
  .hljs-keyword,.hljs-literal{color:#c586c0}.hljs-title,.hljs-type,.hljs-built_in{color:#4ec9b0}.hljs-string{color:#ce9178}.hljs-comment{color:#80a870}.hljs-number{color:#b5cea8}
  .vscode-light .hljs-keyword,.vscode-light .hljs-literal{color:#81269c}.vscode-light .hljs-string{color:#a31515}.vscode-light .hljs-title,.vscode-light .hljs-type,.vscode-light .hljs-built_in{color:#096953}
  details{border:1px solid var(--vscode-panel-border);border-left:3px solid var(--vscode-focusBorder);max-width:850px;margin:12px 3% 16px 6%;border-radius:7px;background:var(--vscode-editorWidget-background);scroll-margin-top:110px}
- summary{padding:9px 14px;cursor:pointer;font-weight:600}
+ details[data-resolved]{border-left-color:var(--vscode-testing-iconPassed,#43a467)}
+ details[data-resolved] > summary{color:var(--vscode-descriptionForeground)}
+ summary button{float:right;margin-left:10px}
+ summary{display:flow-root list-item;padding:9px 14px;cursor:pointer;font-weight:600}
  article{padding:12px 16px;line-height:1.55;overflow-wrap:anywhere;border-top:1px solid var(--vscode-panel-border)}
  time,nav small{color:var(--vscode-descriptionForeground)}
  article code{background:var(--vscode-textCodeBlock-background);padding:2px 4px;border-radius:4px}
@@ -205,6 +209,7 @@ export function reviewPage({
  #overview button{position:absolute;left:0;width:55%;min-height:3px;padding:0;border-radius:0;background:var(--vscode-editorOverviewRuler-addedForeground,#41ac65)}
  #overview .removed{background:var(--vscode-editorOverviewRuler-deletedForeground,#e05252)}
  #overview .conversation{left:45%;min-height:6px;background:var(--vscode-focusBorder,#489afa)}
+ #overview .conversation.done{background:var(--vscode-testing-iconPassed,#43a467)}
  #overview button:hover{width:100%;left:0;z-index:2;filter:brightness(1.4)}
  #viewport{position:absolute;inset-inline:0;pointer-events:none;background:var(--vscode-scrollbarSlider-background,rgba(128,128,128,.25))}
  .line:has(.plus)>span{cursor:crosshair}
@@ -313,6 +318,7 @@ export function reviewPage({
    if(!action)return;
    const thread=event.target.closest("details[data-thread]");
    if(!thread)return;
+   event.preventDefault();
    const article=event.target.closest("article");
    const editor=thread.querySelector(":scope > section");
    const status=thread.querySelector('[role=status]');
@@ -375,6 +381,7 @@ export function reviewPage({
    const thread=Array.from(document.querySelectorAll("[data-thread]")).find(el=>el.dataset.thread===data.id);
    if(!thread)return;
    if(data.error){
+     thread.open=true;
      thread.querySelectorAll("button,textarea").forEach(el=>el.disabled=false);
      thread.querySelector('[role=status]').textContent=data.error;
      return;
@@ -384,7 +391,10 @@ export function reviewPage({
    template.innerHTML=data.html;
    const updated=template.content.firstElementChild;
    thread.replaceChildren(...updated.childNodes);
-   thread.open=thread.open||updated.open;
+   const resolved=updated.hasAttribute("data-resolved");
+   const changed=resolved!==thread.hasAttribute("data-resolved");
+   thread.toggleAttribute("data-resolved",resolved);
+   thread.open=changed?!resolved:thread.open||updated.open;
    updateCounts();
  });
  function updateCounts(){
@@ -411,7 +421,9 @@ export function reviewPage({
    const fragment=document.createDocumentFragment();
    function mark(first,last,kind,title){
      const marker=document.createElement("button");
-     marker.className=kind;marker.title=title;marker.setAttribute("aria-label",title);
+     marker.className=kind;
+     if(first.hasAttribute("data-resolved"))marker.classList.add("done");
+     marker.title=title;marker.setAttribute("aria-label",title);
      marker.style.top=100*first.offsetTop/height+"%";
      marker.style.height=100*(last.offsetTop+last.offsetHeight-first.offsetTop)/height+"%";
      marker.onclick=()=>kind==="conversation"?jump(first):first.scrollIntoView({block:"center"});
@@ -424,7 +436,7 @@ export function reviewPage({
      while(last.nextElementSibling?.classList.contains(kind))last=last.nextElementSibling;
      mark(first,last,added?"added":"removed",(added?"Added":"Removed")+" lines near "+first.querySelector(added?"span:nth-child(2)":"span").textContent);
    }
-   for(const thread of threads)mark(thread,thread,"conversation",thread.querySelector("summary").textContent);
+   for(const thread of threads)mark(thread,thread,"conversation",thread.querySelector("summary").firstChild.textContent);
    rail.replaceChildren(viewport,fragment);
  }
  new ResizeObserver(overview).observe(document.body);

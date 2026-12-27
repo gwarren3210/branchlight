@@ -68,11 +68,21 @@ export function source(author?: Author | null) {
   return "GitHub";
 }
 export type ThreadAction = "reply" | "resolve" | "reopen";
+export type FileDiscussion = {
+  comments: number;
+  open: number;
+  resolved: number;
+};
 export function commentCounts(rows: Discussion[]) {
-  const counts = new Map<string, number>();
-  for (const row of rows)
-    if (row.path)
-      counts.set(row.path, (counts.get(row.path) ?? 0) + row.messages.length);
+  const counts = new Map<string, FileDiscussion>();
+  for (const row of rows) {
+    if (!row.path || !row.messages.length) continue;
+    const stats = counts.get(row.path) ?? { comments: 0, open: 0, resolved: 0 };
+    stats.comments += row.messages.length;
+    if (row.resolved) stats.resolved++;
+    else stats.open++;
+    counts.set(row.path, stats);
+  }
   return counts;
 }
 export type Pull = {

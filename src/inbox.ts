@@ -11,6 +11,7 @@ import {
   anchorLine,
   DiscussionClient,
   type Discussion,
+  type FileDiscussion,
 } from "./discussion";
 import { type Comparison, Repository } from "./git";
 
@@ -34,7 +35,7 @@ export class Inbox implements v.Disposable {
   }
   private target?: Target;
   constructor(
-    private readonly counts: (counts: Map<string, number>) => void,
+    private readonly counts: (counts: Map<string, FileDiscussion>) => void,
     private readonly showDiff: (
       path: string,
       focus?: Discussion,
